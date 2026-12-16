@@ -1,0 +1,43 @@
+name: MATERNIA CI
+on:
+  push:
+    branches: [desarrollo, pruebas, master]
+  pull_request:
+    branches: [desarrollo, pruebas, master]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: maternia
+          POSTGRES_PASSWORD: local_maternia_dev
+          POSTGRES_DB: maternia
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U maternia -d maternia"
+          --health-interval 5s --health-timeout 3s --health-retries 15
+    env:
+      DATABASE_URL: postgresql://maternia:local_maternia_dev@localhost:5432/maternia?schema=maternia
+      TELEGRAM_MODE: simulated
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test
+      - run: npm run db:migrate
+      - run: npm run db:seed
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/master' && github.event_name == 'push'
+        with:
+          name: maternia-build
+          path: |
+            apps/api/dist
+            apps/web/dist

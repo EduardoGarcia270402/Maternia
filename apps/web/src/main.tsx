@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useId } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, LayoutDashboard, UsersRound, FolderHeart, ClipboardPlus, CalendarDays, CalendarCheck, MessageCircle, SlidersHorizontal, ShieldCheck, ScrollText, LogOut, Search, ArrowRight, Plus, HeartPulse, Stethoscope, UserRound, LockKeyhole, Eye, EyeOff, CheckCircle2, AlertCircle, Menu, X, ChevronRight, FileText, Clock3, Send, BookOpen, UserRoundPlus, type LucideIcon } from 'lucide-react';
+import '@fontsource-variable/plus-jakarta-sans';
 import './style.css';
 
 const base = import.meta.env.VITE_API_URL || 'http://localhost:3000/api/v1';
@@ -31,7 +32,21 @@ function Field({name,label,type='text',value='',optional=false}:{name:string;lab
   const [visible,V]=useState(false);
   return <label className={type==='checkbox'?'check-field':'field'}>{type==='checkbox' ? <><input type="checkbox" name={name}/><span>{label}</span></> : <><span>{label}{!optional&&<em> *</em>}</span><span className="input-wrap"><input name={name} type={type==='password'&&visible?'text':type} defaultValue={value} required={!optional}/>{type==='password'&&<button type="button" className="reveal" aria-label={visible?'Ocultar contraseña':'Mostrar contraseña'} onClick={()=>V(!visible)}>{visible?<EyeOff size={18}/>:<Eye size={18}/>}</button>}</span></>}</label>
 }
-function Select({name,label,options}:{name:string;label:string;options:string[]}){return <label className="field"><span>{label} <em>*</em></span><select name={name}>{options.map(x=><option key={x}>{x}</option>)}</select></label>}
+function Select({name,label,options}:{name:string;label:string;options:string[]}){
+  return <Choice name={name} label={label} options={options.map(x=>({value:x,label:x==='PLANIFICACION'?'Planificación':x==='EMBARAZO'?'Embarazo':x}))}/>;
+}
+function Choice({name,label,options,initial=''}:{name:string;label:string;options:{value:string;label:string}[];initial?:string}){
+  const labelId=useId();
+  const [value,V]=useState(initial||options[0]?.value||''),[open,O]=useState(false);
+  const title=()=>options.find(x=>x.value===value)?.label||'Seleccionar';
+  return <div className="field select-field" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))O(false)}}>
+    <span id={labelId}>{label} <em>*</em></span><input type="hidden" name={name} value={value}/>
+    <button type="button" className="select-trigger" aria-labelledby={labelId} aria-haspopup="listbox" aria-expanded={open}
+      onClick={()=>O(!open)} onKeyDown={e=>{if(e.key==='Escape')O(false);if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();O(true);const i=options.findIndex(x=>x.value===value);V(options[(i+(e.key==='ArrowDown'?1:options.length-1))%options.length].value)}}}>
+      {title()} <span aria-hidden="true">⌄</span></button>
+    {open&&<div className="select-options" role="listbox" aria-labelledby={labelId}>{options.map(x=><button type="button" role="option" aria-selected={value===x.value} key={x.value} onClick={()=>{V(x.value);O(false)}}>{x.label}</button>)}</div>}
+  </div>
+}
 function Card({title,icon:Icon,children,subtitle}:{title:string;icon:LucideIcon;children:React.ReactNode;subtitle?:string}){return <section className="card"><div className="card-heading"><span className="icon-box"><Icon size={20}/></span><div><h2>{title}</h2>{subtitle&&<p>{subtitle}</p>}</div></div>{children}</section>}
 function Portrait({patient,size=39}:{patient:any;size?:number}){
   const photo=patient?.initialHistory?.photo;
@@ -48,6 +63,9 @@ function PhotoField({change}:{change:(s:string)=>void}){
 }
 function App(){
   const [user,U]=useState<any>(null),[page,P]=useState('Panel'),[items,D]=useState<any[]>([]),[patients,T]=useState<any[]>([]),[selected,S]=useState<any>(null),[detail,H]=useState<any>(null),[query,Q]=useState(''),[notice,N]=useState(''),[bad,B]=useState(false),[menu,M]=useState(false),[busy,L]=useState(false),[photo,F]=useState('');
+  const [telegram,G]=useState<any>(null);
+  const [formVersion,resetForms]=useState(0);
+  async function checkTelegram(){try{G(await api('/telegram/status'))}catch(e){message(String(e),true)}}
   useEffect(()=>{api('/me').then(U).catch(()=>{});},[]);
   const pages=user?.role==='ADMIN_TECNICO'?['Usuarios','Auditoría']:user?.role==='ENFERMERIA'?['Pacientes','Contacto']:['Panel','Pacientes','Historia','Consulta','Seguimiento','Citas','Recomendaciones','Telegram','Reglas'];
   function message(s:string,error=false){N(s);B(error)}
@@ -60,9 +78,11 @@ function App(){
     }catch(e){message(String(e),true)}
   }
   useEffect(()=>{if(user)void load(page)},[user,page]);
+  useEffect(()=>{if(user&&page==='Telegram')void checkTelegram()},[user,page]);
   async function openPatient(p:any){try{S(p);H(await api('/patients/'+p.id));go('Historia')}catch(e){message(String(e),true)}}
   async function submit(e:React.FormEvent<HTMLFormElement>,path:string,login=false){
     e.preventDefault(); const form=e.currentTarget; const b:any=Object.fromEntries(new FormData(form));
+    if('patientId' in b&&!b.patientId){message('Selecciona una paciente para continuar.',true);return}
     for(const k of ['approved','authorize','verified','consent']) if(k in b||form.elements.namedItem(k)) b[k]=b[k]==='on';
     for(const k of ['intervalDays','warningDays','reminderDays','version']) if(k in b)b[k]=Number(b[k]);
     if(path==='/patients'){b.initialHistory={notes:b.history||''};b.photo=photo}
@@ -72,12 +92,12 @@ function App(){
     L(true);N('');
     try{const result=await api(path,'POST',b);
       if(login){U(result);P(result.role==='ADMIN_TECNICO'?'Usuarios':result.role==='ENFERMERIA'?'Pacientes':'Panel')}
-      else{message('Registro guardado correctamente.');form.reset();if(path==='/patients')F('');await load();if(selected)H(await api('/patients/'+selected.id))}
+      else{message('Registro guardado correctamente.');form.reset();resetForms(v=>v+1);if(path==='/patients')F('');await load();if(selected)H(await api('/patients/'+selected.id))}
     }catch(err){message(String(err),true)}finally{L(false)}
   }
   const f=(name:string,label:string,type='text',value='',optional=false)=><Field key={name} {...{name,label,type,value,optional}}/>;
-  const patientSelect=()=> <label className="field"><span>Paciente <em>*</em></span><select name="patientId" required defaultValue={selected?.id||''}><option value="">Seleccionar paciente</option>{patients.map(p=><option key={p.id} value={p.id}>{p.name} · {p.identifier}</option>)}</select></label>;
-  const form=(title:string,icon:LucideIcon,path:string,children:React.ReactNode)=><Card title={title} icon={icon}><form onSubmit={e=>void submit(e,path)}><div className="form-grid">{children}</div><div className="form-actions"><button className="primary" disabled={busy}><CheckCircle2 size={17}/> Guardar registro</button></div></form></Card>;
+  const patientSelect=()=> <Choice name="patientId" label="Paciente" initial={selected?.id||''} options={[{value:'',label:'Seleccionar paciente'},...patients.map(p=>({value:p.id,label:p.name+' · '+p.identifier}))]}/>;
+  const form=(title:string,icon:LucideIcon,path:string,children:React.ReactNode)=><Card title={title} icon={icon}><form key={formVersion} onSubmit={e=>void submit(e,path)}><div className="form-grid">{children}</div><div className="form-actions"><button className="primary" disabled={busy}><CheckCircle2 size={17}/> Guardar registro</button></div></form></Card>;
   const toast=notice&&<div className={'notice '+(bad?'danger':'success')} role="status">{bad?<AlertCircle size={19}/>:<CheckCircle2 size={19}/>}<span>{notice}</span><button aria-label="Cerrar aviso" onClick={()=>N('')}><X size={16}/></button></div>;
   if(!user)return <div className="login-page"><div className="login-story"><Brand/><div className="story-content"><span className="eyebrow light">PORTAL DEL PERSONAL</span><h1>Atención obstétrica<br/>conectada.</h1><p>Un espacio seguro para acompañar cada etapa de la atención clínica.</p><div className="story-art" aria-hidden="true"><div className="orbit one"/><div className="orbit two"/><div className="art-center"><HeartPulse size={58} strokeWidth={1.3}/></div><span className="art-chip a"><Stethoscope size={22}/> Atención clínica</span><span className="art-chip b"><ShieldCheck size={22}/> Acceso seguro</span></div></div><small>MATERNIA · Consultorio de obstetricia</small></div>
     <div className="login-form"><div><span className="icon-box"><LockKeyhole size={22}/></span><span className="eyebrow">ACCESO PROFESIONAL</span><h1>Iniciar sesión</h1><p>Ingresa con tu cuenta del consultorio.</p>{toast}<form onSubmit={e=>void submit(e,'/login',true)}>{f('email','Correo electrónico','email')}{f('password','Contraseña','password')}<button className="primary" disabled={busy}>Ingresar <ArrowRight size={18}/></button></form><small className="muted">Prototipo académico · Datos ficticios</small></div></div></div>;
@@ -104,7 +124,8 @@ function App(){
       {form('Aprobar regla',SlidersHorizontal,'/rules',<>{f('code','Código')}{f('version','Versión','number','1')}<Select name="type" label="Proceso" options={['EMBARAZO','PLANIFICACION']}/>{f('method','Método','text','',true)}{f('intervalDays','Intervalo en días','number')}{f('warningDays','Aviso en días','number')}{f('reminderDays','Antelación en días','number')}{f('validFrom','Vigente desde','date')}{f('approved','Confirmo aprobación','checkbox')}</>)}</div>}
     {page==='Citas'&&form('Cita acordada',CalendarDays,'/appointments',<>{patientSelect()}{f('eventId','ID del evento','text','',true)}{f('date','Fecha y hora','datetime-local')}</>)}
     {page==='Recomendaciones'&&form('Nueva recomendación',BookOpen,'/recommendations',<>{f('consultationId','ID de consulta')}{f('text','Texto')}{f('authorize','Autorizar Telegram','checkbox')}</>)}
-    {(page==='Contacto'||page==='Telegram')&&<div className="stack">{form('Verificar contacto',MessageCircle,'/contacts',<>{patientSelect()}{f('telegramId','ID Telegram ficticio')}<Select name="purpose" label="Propósito" options={['RECORDATORIO','RECOMENDACION']}/>{f('verified','Contacto verificado','checkbox')}{f('consent','Consentimiento registrado','checkbox')}</>)}
+    {page==='Telegram'&&<Card title="Conexión del bot" icon={Send} subtitle="El token se configura únicamente en el servidor."><p>{!telegram?'Consultando estado…':telegram.connected?'Bot conectado: @'+telegram.username:telegram.configured?'No se pudo validar el token.':'Token pendiente de configuración.'} · Modo {telegram?.mode||'—'}</p><button className="secondary" onClick={()=>void checkTelegram()}>Comprobar conexión</button></Card>}
+    {(page==='Contacto'||page==='Telegram')&&<div className="stack">{form('Verificar contacto',MessageCircle,'/contacts',<>{patientSelect()}{f('telegramId','ID de chat Telegram')}<Select name="purpose" label="Propósito" options={['RECORDATORIO','RECOMENDACION']}/>{f('verified','Contacto verificado','checkbox')}{f('consent','Consentimiento registrado','checkbox')}</>)}
       {page==='Telegram'&&form('Simular envío',Send,'/messages',<>{patientSelect()}{f('key','Clave única')}<Select name="purpose" label="Propósito" options={['RECORDATORIO','RECOMENDACION']}/>{f('appointmentId','ID de cita','text','',true)}{f('recommendationId','ID de recomendación','text','',true)}</>)}</div>}
     {page==='Usuarios'&&<div className="stack"><Card title="Cuentas del consultorio" icon={UsersRound}>{items.map(x=><div className="list-row" key={x.id}><span className="avatar">{x.name.charAt(0)}</span><div className="grow"><strong>{x.name}</strong><small>{x.email} · {roleNames[x.role]}</small></div><span className="badge">{x.active?'Activa':'Suspendida'}</span>{x.active&&<button className="secondary" onClick={()=>void api('/users/'+x.id,'PATCH').then(()=>load()).catch(e=>message(String(e),true))}>Suspender</button>}</div>)}</Card>
       {form('Crear cuenta aprobada',UserRoundPlus,'/users',<>{f('email','Correo','email')}{f('name','Nombre')}{f('password','Contraseña','password')}<Select name="role" label="Rol" options={['OBSTETRA','ENFERMERIA','ADMIN_TECNICO']}/>{f('approvedBy','ID de obstetra aprobadora')}</>)}</div>}

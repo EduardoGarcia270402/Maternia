@@ -3,13 +3,14 @@ import { Request, Response } from 'express';
 import { Role, EpisodeType } from '@prisma/client';
 import { Service } from './service';
 import { calculate } from './dates';
-import { trafficLight, validPhoto, deliverTelegram } from './communication';
+import { trafficLight, validPhoto, deliverTelegram, telegramStatus } from './communication';
 const O=Role.OBSTETRA,N=Role.ENFERMERIA,A=Role.ADMIN_TECNICO;
 @Controller()
 export class ApiController {
  constructor(@Inject(Service) private s:Service){}
  async auth(req:Request,roles:Role[]){const u=await this.s.user(req.cookies?.maternia);this.s.requireRole(u.role,roles);return u}
  @Get('health') health(){return {ok:true}}
+ @Get('telegram/status') async telegram(@Req() r:Request){await this.auth(r,[O,A]);return {...await telegramStatus(),mode:process.env.TELEGRAM_MODE||'simulated'}}
  @Post('login') async login(@Body() b:any,@Res({passthrough:true}) res:Response){
   const r=await this.s.login(this.s.required(b.email),this.s.required(b.password));
   res.cookie('maternia',r.token,{httpOnly:true,sameSite:'strict',secure:process.env.NODE_ENV==='production',maxAge:28800000});return r.user;

@@ -21,3 +21,11 @@ export async function deliverTelegram(chatId:string,text:string, mode=process.en
   if(!response.ok||!result.ok)throw new Error('Telegram rechazó el envío');
   return {state:'ENVIADO' as const,result:'Telegram confirmó el envío'};
 }
+export async function telegramStatus(token=process.env.TELEGRAM_BOT_TOKEN) {
+  if(!token)return {configured:false,connected:false};
+  try{
+    const r=await fetch('https://api.telegram.org/bot'+token+'/getMe',{signal:AbortSignal.timeout(8000)});
+    const data:any=await r.json();
+    return {configured:true,connected:r.ok&&data.ok===true,username:r.ok&&data.ok?data.result.username:undefined};
+  }catch{return {configured:true,connected:false}}
+}

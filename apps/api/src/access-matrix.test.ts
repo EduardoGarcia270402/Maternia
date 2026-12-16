@@ -11,7 +11,8 @@ const matrix:Record<string,Role[]>={
  telegram:[roles[0],roles[2]],patients:[roles[0],roles[1]],createPatient:[roles[0],roles[1]],
  patient:[roles[0],roles[1]],episode:[roles[0]],consult:[roles[0]],rules:[roles[0]],rule:[roles[0]],
  follow:[roles[0]],events:[roles[0]],confirm:[roles[0]],appointment:[roles[0]],recommend:[roles[0]],
- contact:[roles[0],roles[1]],message:[roles[0]],users:[roles[2]],user:[roles[2]],suspend:[roles[2]],audit:[roles[2]]
+ contact:[roles[0],roles[1]],message:[roles[0]],users:[roles[2]],user:[roles[2]],suspend:[roles[2]],audit:[roles[2]],
+ changeRole:[roles[2]],userHistory:[roles[2]],checkEmail:[roles[2]],emailChallenge:[roles[2]],verifyEmail:[roles[2]]
 };
 for(const [operation,allowed] of Object.entries(matrix)){
  for(const role of roles){

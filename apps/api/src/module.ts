@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ApiController } from './routes';
 import { Service } from './service';
-@Module({controllers:[ApiController],providers:[Service]})
+import { MailVerification } from './mail-verification';
+@Module({controllers:[ApiController],providers:[Service,MailVerification]})
 export class AppModule {}

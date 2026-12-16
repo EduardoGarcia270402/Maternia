@@ -1,5 +1,7 @@
 {
-  "name": "@maternia/api", "version": "0.1.0", "private": true,
+  "name": "@maternia/api",
+  "version": "0.1.0",
+  "private": true,
   "scripts": {
     "test": "tsx --test src/*.test.ts",
     "test:integration": "tsx --test src/*.integration.ts",
@@ -10,12 +12,24 @@
     "db:seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
-    "@nestjs/common": "^11.0.0", "@nestjs/core": "^11.0.0", "@nestjs/platform-express": "^11.0.0",
-    "@prisma/client": "^6.19.0", "reflect-metadata": "^0.2.2", "rxjs": "^7.8.2",
-    "cookie-parser": "^1.4.7", "dotenv": "^16.4.7", "zod": "^3.24.0"
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@nestjs/platform-express": "^11.0.0",
+    "@prisma/client": "^6.19.0",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^16.4.7",
+    "nodemailer": "^10.6.7",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^3.24.0"
   },
   "devDependencies": {
-    "prisma": "^6.19.0", "tsx": "^4.19.0", "typescript": "^5.7.0",
-    "@types/node": "^22.0.0", "@types/express": "^5.0.0", "@types/cookie-parser": "^1.4.8"
+    "@types/cookie-parser": "^1.4.8",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.0.0",
+    "@types/nodemailer": "^8.0.2",
+    "prisma": "^6.19.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
   }
 }

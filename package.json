@@ -3,6 +3,8 @@
   "workspaces": ["apps/*"],
   "scripts": {
     "test": "npm run test -w @maternia/api",
+    "test:coverage": "node scripts/coverage.mjs",
+    "test:e2e": "playwright test --config apps/web/playwright.config.ts",
     "test:integration": "npm run test:integration -w @maternia/api",
     "dev": "concurrently -k \"npm run dev -w @maternia/api\" \"npm run dev -w @maternia/web\"",
     "build": "npm run build --workspaces --if-present",

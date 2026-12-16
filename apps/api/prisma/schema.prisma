@@ -39,6 +39,7 @@ enum MessageState {
 model User {
   id String @id @default(uuid()) @db.Uuid
   email String @unique
+  nationalId String? @unique
   name String
   passwordHash String
   role Role

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Activity, LayoutDashboard, UsersRound, FolderHeart, ClipboardPlus, CalendarDays, CalendarCheck, MessageCircle, SlidersHorizontal, ShieldCheck, ScrollText, LogOut, Search, ArrowRight, Plus, HeartPulse, Stethoscope, UserRound, LockKeyhole, Eye, EyeOff, CheckCircle2, AlertCircle, Menu, X, ChevronRight, FileText, Clock3, Send, BookOpen, UserRoundPlus, type LucideIcon } from 'lucide-react';
 import '@fontsource-variable/plus-jakarta-sans';
 import './style.css';
+import { LoginScreen } from './LoginScreen';
 
 const base = import.meta.env.VITE_API_URL || 'http://localhost:3000/api/v1';
 async function api(path:string, method='GET', body?:unknown) {
@@ -54,19 +55,54 @@ function Portrait({patient,size=39}:{patient:any;size?:number}){
 }
 function PhotoField({change}:{change:(s:string)=>void}){
   const [preview,V]=useState(''),[error,F]=useState('');
+  const input=React.useRef<HTMLInputElement>(null),[filename,Name]=useState('');
   async function read(file?:File){
-    V('');change('');F('');if(!file)return;
+    V('');change('');F('');Name(file?.name||'');if(!file)return;
     if(!['image/jpeg','image/png'].includes(file.type)||file.size>5000000){F('Seleccione PNG o JPEG de hasta 5 MB.');return}
     try{const bitmap=await createImageBitmap(file);const canvas=document.createElement('canvas');const scale=Math.min(1,320/Math.max(bitmap.width,bitmap.height));canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);canvas.getContext('2d')!.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();const data=canvas.toDataURL('image/jpeg',.8);V(data);change(data)}catch{F('No se pudo leer la imagen.')}
   }
-  return <label className="field photo-field"><span>Foto de identificación (opcional)</span><input type="file" accept="image/png,image/jpeg" onChange={e=>void read(e.target.files?.[0])}/>{preview&&<img className="photo-preview" src={preview} alt="Vista previa"/>}{error&&<small role="alert">{error}</small>}</label>
+  return <div className="field photo-field"><span>Foto de identificación (opcional)</span>
+    <input ref={input} className="visually-hidden" type="file" accept="image/png,image/jpeg" onChange={e=>void read(e.target.files?.[0])}/>
+    <button type="button" className="upload-button" onClick={()=>input.current?.click()}><Plus size={18}/> {filename?'Cambiar imagen':'Seleccionar imagen'}</button>
+    <small>{filename||'PNG o JPEG · máximo 5 MB'}</small>{preview&&<img className="photo-preview" src={preview} alt="Vista previa"/>}{error&&<small role="alert">{error}</small>}</div>
+}
+function AdminUsers({items,refresh}:{items:any[];refresh:()=>void}){
+ const [history,H]=useState<any[]>([]),[selected,S]=useState(''),[status,T]=useState(''),[role,R]=useState<Record<string,string>>({});
+ async function show(id:string){try{H(await api('/users/'+id+'/history'));S(id);T('')}catch(e){T(String(e))}}
+ async function change(id:string,current:string){
+  if(!role[id]||role[id]===current)return;
+  try{await api('/users/'+id+'/role','PATCH',{role:role[id]});T('Rol actualizado. Las sesiones anteriores fueron revocadas.');refresh();await show(id)}catch(e){T(String(e))}
+ }
+ return <Card title="Cuentas del consultorio" icon={UsersRound}>
+  {status&&<p role="status">{status}</p>}
+  {items.map(x=><div className="list-row admin-row" key={x.id}><span className="avatar">{x.name.charAt(0)}</span><div className="grow"><strong>{x.name}</strong><small>{x.email} · {roleNames[x.role]}</small><small>Cédula · {x.nationalId||'Pendiente'}</small></div>
+    <label className="field">Rol<select value={role[x.id]||x.role} onChange={e=>R({...role,[x.id]:e.target.value})}>{Object.entries(roleNames).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
+    <button className="secondary" disabled={!role[x.id]||role[x.id]===x.role} onClick={()=>void change(x.id,x.role)}>Cambiar rol</button>
+    <button className="secondary" onClick={()=>void show(x.id)}>Historial</button>
+    {x.active&&<button className="secondary" onClick={()=>void api('/users/'+x.id,'PATCH').then(refresh).catch(e=>T(String(e)))}>Suspender</button>}</div>)}
+  {selected&&<div className="user-history"><h3>Historial · {items.find(x=>x.id===selected)?.name}</h3>{history.length?history.map(h=><div className="list-row" key={h.id}><div><strong>{h.action}</strong><small>{prettyDate(h.createdAt)} · {h.result} · Por {h.actor}</small></div></div>):<p>Sin cambios registrados.</p>}</div>}
+ </Card>
+}
+function EmailVerification(){
+ const [email,E]=useState(''),[code,C]=useState(''),[token,T]=useState(''),[sent,S]=useState(false),[status,M]=useState(''),[busy,B]=useState(false);
+ async function request(){
+  B(true);try{await api('/users/email-challenge','POST',{email});S(true);M('Código enviado a Mailpit. Abre su bandeja para consultarlo.')}catch(e){M(String(e))}finally{B(false)}
+ }
+ async function verify(){
+  B(true);try{const r=await api('/users/verify-email','POST',{email,code});T(r.token);M('Correo verificado.')}catch(e){M(String(e))}finally{B(false)}
+ }
+ return <><label className="field"><span>Correo <em>*</em></span><input name="email" type="email" required value={email} onChange={e=>{E(e.target.value);T('');S(false);C('');M('')}}/></label>
+  <div className="field"><span>Verificación del correo</span><button type="button" className="secondary" disabled={busy||!email||!!token} onClick={()=>void request()}>Enviar código a Mailpit</button></div>
+  {sent&&!token&&<><label className="field">Código de verificación<input value={code} inputMode="numeric" maxLength={6} onChange={e=>C(e.target.value)}/></label><button type="button" className="secondary" disabled={busy||code.length!==6} onClick={()=>void verify()}>Verificar código</button></>}
+  <input type="hidden" name="verificationToken" value={token}/>{status&&<small role="status">{status}</small>}
+ </>;
 }
 function App(){
   const [user,U]=useState<any>(null),[page,P]=useState('Panel'),[items,D]=useState<any[]>([]),[patients,T]=useState<any[]>([]),[selected,S]=useState<any>(null),[detail,H]=useState<any>(null),[query,Q]=useState(''),[notice,N]=useState(''),[bad,B]=useState(false),[menu,M]=useState(false),[busy,L]=useState(false),[photo,F]=useState('');
   const [telegram,G]=useState<any>(null);
   const [formVersion,resetForms]=useState(0);
   async function checkTelegram(){try{G(await api('/telegram/status'))}catch(e){message(String(e),true)}}
-  useEffect(()=>{api('/me').then(U).catch(()=>{});},[]);
+  useEffect(()=>{api('/me').then(u=>{P(u.role==='ADMIN_TECNICO'?'Usuarios':u.role==='ENFERMERIA'?'Pacientes':'Panel');U(u)}).catch(()=>{});},[]);
   const pages=user?.role==='ADMIN_TECNICO'?['Usuarios','Auditoría']:user?.role==='ENFERMERIA'?['Pacientes','Contacto']:['Panel','Pacientes','Historia','Consulta','Seguimiento','Citas','Recomendaciones','Telegram','Reglas'];
   function message(s:string,error=false){N(s);B(error)}
   function go(p:string){P(p);M(false);N('');Q('')}
@@ -99,8 +135,7 @@ function App(){
   const patientSelect=()=> <Choice name="patientId" label="Paciente" initial={selected?.id||''} options={[{value:'',label:'Seleccionar paciente'},...patients.map(p=>({value:p.id,label:p.name+' · '+p.identifier}))]}/>;
   const form=(title:string,icon:LucideIcon,path:string,children:React.ReactNode)=><Card title={title} icon={icon}><form key={formVersion} onSubmit={e=>void submit(e,path)}><div className="form-grid">{children}</div><div className="form-actions"><button className="primary" disabled={busy}><CheckCircle2 size={17}/> Guardar registro</button></div></form></Card>;
   const toast=notice&&<div className={'notice '+(bad?'danger':'success')} role="status">{bad?<AlertCircle size={19}/>:<CheckCircle2 size={19}/>}<span>{notice}</span><button aria-label="Cerrar aviso" onClick={()=>N('')}><X size={16}/></button></div>;
-  if(!user)return <div className="login-page"><div className="login-story"><Brand/><div className="story-content"><span className="eyebrow light">PORTAL DEL PERSONAL</span><h1>Atención obstétrica<br/>conectada.</h1><p>Un espacio seguro para acompañar cada etapa de la atención clínica.</p><div className="story-art" aria-hidden="true"><div className="orbit one"/><div className="orbit two"/><div className="art-center"><HeartPulse size={58} strokeWidth={1.3}/></div><span className="art-chip a"><Stethoscope size={22}/> Atención clínica</span><span className="art-chip b"><ShieldCheck size={22}/> Acceso seguro</span></div></div><small>MATERNIA · Consultorio de obstetricia</small></div>
-    <div className="login-form"><div><span className="icon-box"><LockKeyhole size={22}/></span><span className="eyebrow">ACCESO PROFESIONAL</span><h1>Iniciar sesión</h1><p>Ingresa con tu cuenta del consultorio.</p>{toast}<form onSubmit={e=>void submit(e,'/login',true)}>{f('email','Correo electrónico','email')}{f('password','Contraseña','password')}<button className="primary" disabled={busy}>Ingresar <ArrowRight size={18}/></button></form><small className="muted">Prototipo académico · Datos ficticios</small></div></div></div>;
+  if(!user)return <LoginScreen onSubmit={e=>void submit(e,'/login',true)} notice={toast} busy={busy}/>;
   const meta=nav[page]||nav.Panel;
   const groups=[...new Set(pages.map(p=>nav[p].group))];
   const logout=async()=>{try{await api('/logout','POST');U(null);S(null);H(null);D([]);T([]);N('')}catch(e){message(String(e),true)}};
@@ -127,8 +162,8 @@ function App(){
     {page==='Telegram'&&<Card title="Conexión del bot" icon={Send} subtitle="El token se configura únicamente en el servidor."><p>{!telegram?'Consultando estado…':telegram.connected?'Bot conectado: @'+telegram.username:telegram.configured?'No se pudo validar el token.':'Token pendiente de configuración.'} · Modo {telegram?.mode||'—'}</p><button className="secondary" onClick={()=>void checkTelegram()}>Comprobar conexión</button></Card>}
     {(page==='Contacto'||page==='Telegram')&&<div className="stack">{form('Verificar contacto',MessageCircle,'/contacts',<>{patientSelect()}{f('telegramId','ID de chat Telegram')}<Select name="purpose" label="Propósito" options={['RECORDATORIO','RECOMENDACION']}/>{f('verified','Contacto verificado','checkbox')}{f('consent','Consentimiento registrado','checkbox')}</>)}
       {page==='Telegram'&&form('Simular envío',Send,'/messages',<>{patientSelect()}{f('key','Clave única')}<Select name="purpose" label="Propósito" options={['RECORDATORIO','RECOMENDACION']}/>{f('appointmentId','ID de cita','text','',true)}{f('recommendationId','ID de recomendación','text','',true)}</>)}</div>}
-    {page==='Usuarios'&&<div className="stack"><Card title="Cuentas del consultorio" icon={UsersRound}>{items.map(x=><div className="list-row" key={x.id}><span className="avatar">{x.name.charAt(0)}</span><div className="grow"><strong>{x.name}</strong><small>{x.email} · {roleNames[x.role]}</small></div><span className="badge">{x.active?'Activa':'Suspendida'}</span>{x.active&&<button className="secondary" onClick={()=>void api('/users/'+x.id,'PATCH').then(()=>load()).catch(e=>message(String(e),true))}>Suspender</button>}</div>)}</Card>
-      {form('Crear cuenta aprobada',UserRoundPlus,'/users',<>{f('email','Correo','email')}{f('name','Nombre')}{f('password','Contraseña','password')}<Select name="role" label="Rol" options={['OBSTETRA','ENFERMERIA','ADMIN_TECNICO']}/>{f('approvedBy','ID de obstetra aprobadora')}</>)}</div>}
+    {page==='Usuarios'&&<div className="stack"><AdminUsers items={items} refresh={()=>void load()}/>
+      {form('Crear cuenta aprobada',UserRoundPlus,'/users',<><EmailVerification/>{f('nationalId','Cédula ecuatoriana')}{f('name','Nombre')}{f('password','Contraseña','password')}<Select name="role" label="Rol" options={['OBSTETRA','ENFERMERIA','ADMIN_TECNICO']}/>{f('approvedBy','ID de obstetra aprobadora')}</>)}</div>}
     {page==='Auditoría'&&<Card title="Registro de actividad" icon={FileText}>{items.length?items.map(x=><div className="list-row" key={x.id}><span className="icon-box"><ScrollText size={18}/></span><div><strong>{x.action} · {x.entity}</strong><small>{prettyDate(x.createdAt)} · {x.result}</small><small className="mono">{x.entityId}</small></div></div>):<p>No hay actividad registrada.</p>}</Card>}
     <footer>Maternia <span>·</span> Prototipo académico <span>·</span> Datos ficticios</footer></main></div></div>
 }

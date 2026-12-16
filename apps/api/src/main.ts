@@ -1,9 +1,11 @@
 import 'reflect-metadata';
-import 'dotenv/config';
+import { config } from 'dotenv';
+import { resolve } from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './module';
 import cookieParser from 'cookie-parser';
 async function bootstrap() {
+  config({path:resolve(process.cwd(),'../../.env')});
   const app = await NestFactory.create(AppModule);
   app.use(cookieParser());
   app.enableCors({origin: process.env.WEB_ORIGIN || 'http://localhost:5173', credentials: true});

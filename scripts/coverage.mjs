@@ -7,7 +7,8 @@ const tests=readdirSync(resolve(api,'src')).filter(x=>x.endsWith('.test.ts')).ma
 const result=spawnSync(process.execPath,[
  '--import','tsx','--experimental-test-coverage',
  '--test-coverage-include=src/**/*.ts','--test-coverage-exclude=**/*.test.ts',
- '--test-coverage-exclude=**/*.integration.ts','--test-coverage-lines=70',
+ '--test-coverage-exclude=**/*.integration.ts','--test-coverage-lines=82',
+ '--test-coverage-branches=75','--test-coverage-functions=93',
  '--test-reporter=spec','--test-reporter-destination=stdout',
  '--test-reporter=lcov','--test-reporter-destination='+resolve(root,'coverage/backend.lcov'),
  '--test',...tests

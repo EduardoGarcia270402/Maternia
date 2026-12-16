@@ -1,9 +1,10 @@
-import React, { useEffect, useState, useId } from 'react';
+import React, { useEffect, useState, useId, useCallback } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, LayoutDashboard, UsersRound, FolderHeart, ClipboardPlus, CalendarDays, CalendarCheck, MessageCircle, SlidersHorizontal, ShieldCheck, ScrollText, LogOut, Search, ArrowRight, Plus, HeartPulse, Stethoscope, UserRound, LockKeyhole, Eye, EyeOff, CheckCircle2, AlertCircle, Menu, X, ChevronRight, FileText, Clock3, Send, BookOpen, UserRoundPlus, type LucideIcon } from 'lucide-react';
+import { Activity, LayoutDashboard, UsersRound, FolderHeart, ClipboardPlus, CalendarDays, CalendarCheck, MessageCircle, SlidersHorizontal, ShieldCheck, ScrollText, LogOut, Search, ArrowRight, Plus, HeartPulse, UserRound, Eye, EyeOff, CheckCircle2, AlertCircle, Menu, X, ChevronRight, FileText, Clock3, Send, BookOpen, UserRoundPlus, type LucideIcon } from 'lucide-react';
 import '@fontsource-variable/plus-jakarta-sans';
 import './style.css';
 import { LoginScreen } from './LoginScreen';
+import {landingPage,rolePages,formatClinicalDate} from './access';
 
 const base = import.meta.env.VITE_API_URL || 'http://localhost:3000/api/v1';
 async function api(path:string, method='GET', body?:unknown) {
@@ -27,7 +28,7 @@ const nav:Record<string,{icon:LucideIcon; title:string; description:string; grou
   Auditoría:{icon:ScrollText,title:'Auditoría',description:'Revisa los registros de actividad del sistema.',group:'Configuración'}
 };
 const roleNames:Record<string,string>={OBSTETRA:'Obstetra',ENFERMERIA:'Enfermería',ADMIN_TECNICO:'Administrador técnico'};
-const prettyDate=(v:string)=>v ? new Date(v).toLocaleDateString('es-EC',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}) : '—';
+const prettyDate=formatClinicalDate;
 function Brand(){return <div className="brand"><span className="brand-mark"><Activity size={25} strokeWidth={2.3}/></span><span><strong>Maternia</strong><small>CLÍNICA OBSTÉTRICA</small></span></div>}
 function Field({name,label,type='text',value='',optional=false}:{name:string;label:string;type?:string;value?:string;optional?:boolean}){
   const [visible,V]=useState(false);
@@ -101,20 +102,20 @@ function App(){
   const [user,U]=useState<any>(null),[page,P]=useState('Panel'),[items,D]=useState<any[]>([]),[patients,T]=useState<any[]>([]),[selected,S]=useState<any>(null),[detail,H]=useState<any>(null),[query,Q]=useState(''),[notice,N]=useState(''),[bad,B]=useState(false),[menu,M]=useState(false),[busy,L]=useState(false),[photo,F]=useState('');
   const [telegram,G]=useState<any>(null);
   const [formVersion,resetForms]=useState(0);
-  async function checkTelegram(){try{G(await api('/telegram/status'))}catch(e){message(String(e),true)}}
-  useEffect(()=>{api('/me').then(u=>{P(u.role==='ADMIN_TECNICO'?'Usuarios':u.role==='ENFERMERIA'?'Pacientes':'Panel');U(u)}).catch(()=>{});},[]);
-  const pages=user?.role==='ADMIN_TECNICO'?['Usuarios','Auditoría']:user?.role==='ENFERMERIA'?['Pacientes','Contacto']:['Panel','Pacientes','Historia','Consulta','Seguimiento','Citas','Recomendaciones','Telegram','Reglas'];
+  const checkTelegram=useCallback(async()=>{try{G(await api('/telegram/status'))}catch(e){N(String(e));B(true)}},[]);
+  useEffect(()=>{api('/me').then(u=>{P(landingPage(u.role));U(u)}).catch(()=>{});},[]);
+  const pages=rolePages(user?.role||'');
   function message(s:string,error=false){N(s);B(error)}
   function go(p:string){P(p);M(false);N('');Q('')}
-  async function load(p=page,q=''){
+  const load=useCallback(async(p=page,q='')=>{
     try{
       if(user?.role!=='ADMIN_TECNICO') T(await api('/patients?q='+encodeURIComponent(q)));
       const endpoint:Record<string,string>={Seguimiento:'/follow-up',Reglas:'/rules',Usuarios:'/users',Auditoría:'/audit'};
       D(p==='Panel'?await api('/follow-up'):endpoint[p]?await api(endpoint[p]):[]);
-    }catch(e){message(String(e),true)}
-  }
-  useEffect(()=>{if(user)void load(page)},[user,page]);
-  useEffect(()=>{if(user&&page==='Telegram')void checkTelegram()},[user,page]);
+    }catch(e){N(String(e));B(true)}
+  },[page,user]);
+  useEffect(()=>{if(user)void load(page)},[user,page,load]);
+  useEffect(()=>{if(user&&page==='Telegram')void checkTelegram()},[user,page,checkTelegram]);
   async function openPatient(p:any){try{S(p);H(await api('/patients/'+p.id));go('Historia')}catch(e){message(String(e),true)}}
   async function submit(e:React.FormEvent<HTMLFormElement>,path:string,login=false){
     e.preventDefault(); const form=e.currentTarget; const b:any=Object.fromEntries(new FormData(form));
@@ -127,7 +128,7 @@ function App(){
     if(path==='/messages'){if(!b.appointmentId)delete b.appointmentId;if(!b.recommendationId)delete b.recommendationId}
     L(true);N('');
     try{const result=await api(path,'POST',b);
-      if(login){U(result);P(result.role==='ADMIN_TECNICO'?'Usuarios':result.role==='ENFERMERIA'?'Pacientes':'Panel')}
+      if(login){U(result);P(landingPage(result.role))}
       else{message('Registro guardado correctamente.');form.reset();resetForms(v=>v+1);if(path==='/patients')F('');await load();if(selected)H(await api('/patients/'+selected.id))}
     }catch(err){message(String(err),true)}finally{L(false)}
   }

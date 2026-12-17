@@ -30,4 +30,33 @@ La propuesta reformulada y los diagramas fuente están archivados en la carpeta 
 
 ## Estado del proyecto
 
+Existe una base de aplicación con API NestJS, web React y persistencia PostgreSQL mediante Prisma. Los módulos siguen en desarrollo. La simulación de Telegram es local y no entrega mensajes reales.
+
+## Inicio local
+
+1. Instalar Node.js 22 o posterior, npm y Docker con Compose.
+2. Copiar `.env.example` a `.env` en la raíz.
+3. Ejecutar `docker compose up -d db`.
+4. Ejecutar `npm ci`, `npm run db:generate`, `npm run db:migrate` y `npm run db:seed`.
+5. Ejecutar `npm run dev` y abrir http://localhost:5173.
+
+Las cuentas de demostración son `obstetra@maternia.test`, `enfermeria@maternia.test` y `admin@maternia.test`. La contraseña local es `MaterniaDemo2026!`. El seed es exclusivo para datos ficticios.
+
+## Verificación y ramas
+
+- `npm run build` compila API y web.
+- `npm run test` ejecuta pruebas unitarias disponibles.
+- `docker compose logs db` permite revisar PostgreSQL.
+- `desarrollo` recibe cambios de implementación, `pruebas` integra y verifica, y `master` conserva entregas revisadas.
+- GitHub Actions ejecuta compilación, pruebas, migraciones y seed con PostgreSQL. En `master` publica un artefacto de compilación tras superar la verificación.
+- El despliegue a un entorno externo requiere definir infraestructura y credenciales. El flujo actual no despliega a producción.
+
+## Sprints
+
+- [Sprint 1](docs/Sprint%201/Sprint%201.md)
+- [Sprint 2](docs/Sprint%202/Sprint%202.md)
+- [Sprint 3](docs/Sprint%203/Sprint%203.md)
+- [Sprint 4](docs/Sprint%204/Sprint%204.md)
+- [Sprint 5](docs/Sprint%205/Sprint%205.md)
+
 Sprint 0 documenta el alcance, las decisiones de arquitectura y la preparación para el desarrollo. El stack y varios detalles del modelo permanecen sujetos a validación; la implementación todavía no ha comenzado.

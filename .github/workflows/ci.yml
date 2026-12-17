@@ -1,0 +1,141 @@
+name: MATERNIA CI
+on:
+  push:
+    branches: [desarrollo, pruebas, master, main]
+  pull_request:
+    branches: [desarrollo, pruebas, master, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  backend:
+    name: Backend y cobertura
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+        env:
+          DATABASE_URL: postgresql://maternia:local_maternia_dev@localhost:5432/maternia?schema=maternia
+      - run: npx tsc -p apps/api/tsconfig.json --noEmit
+      - run: npm run lint
+      - run: npm run test:coverage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-coverage
+          path: coverage/
+          if-no-files-found: warn
+  database:
+    name: PostgreSQL y migraciones
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: maternia
+          POSTGRES_PASSWORD: local_maternia_dev
+          POSTGRES_DB: maternia
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U maternia -d maternia"
+          --health-interval 5s --health-timeout 3s --health-retries 15
+      mailpit:
+        image: axllent/mailpit:latest
+        ports: ['1025:1025', '8025:8025']
+    env:
+      DATABASE_URL: postgresql://maternia:local_maternia_dev@localhost:5432/maternia?schema=maternia
+      TELEGRAM_MODE: simulated
+      RUN_MAILPIT_TEST: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npx prisma validate --schema apps/api/prisma/schema.prisma
+      - name: Aplicar migraciones
+        run: npm run db:migrate
+      - name: Verificar migraciones repetibles
+        run: npm run db:migrate
+      - run: npm run db:seed
+      - name: Preparar base independiente de identidad
+        shell: bash
+        run: |
+          docker exec ${{ job.services.postgres.id }} createdb -U maternia maternia_identity
+          export DATABASE_URL="postgresql://maternia:local_maternia_dev@localhost:5432/maternia_identity?schema=maternia"
+          npm run db:migrate
+          npm run db:seed
+      - run: npm run test:integration
+      - name: Flujo HTTP con los tres perfiles
+        shell: bash
+        run: |
+          npm run dev --workspace apps/api > api-ci.log 2>&1 &
+          api_pid=$!
+          IDENTITY_DATABASE_URL="postgresql://maternia:local_maternia_dev@localhost:5432/maternia_identity?schema=maternia" npm run dev:identity --workspace apps/api > identity-ci.log 2>&1 &
+          identity_pid=$!
+          trap 'kill "$api_pid" "$identity_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..60}; do
+            if curl -fsS http://localhost:3000/api/v1/health && curl -fsS http://localhost:3001/api/v1/health; then break; fi
+            sleep 1
+          done
+          RUN_HTTP_USAGE_TEST=1 npm run test:integration
+  frontend:
+    name: Frontend y responsive
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build --workspace apps/web
+      - run: npm run test:web
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-coverage
+          path: coverage/web/
+          if-no-files-found: warn
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+        env:
+          CI: true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-results
+          path: apps/web/test-results/
+          if-no-files-found: ignore
+  release-build:
+    name: Artefactos de main
+    needs: [backend, database, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          DATABASE_URL: postgresql://maternia:local_maternia_dev@localhost:5432/maternia?schema=maternia
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maternia-build
+          path: |
+            apps/api/dist
+            apps/web/dist
+          if-no-files-found: error

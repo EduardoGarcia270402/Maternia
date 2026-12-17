@@ -1,0 +1,20 @@
+{
+  "name": "maternia", "private": true, "version": "0.1.0",
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "test": "npm run test -w @maternia/api",
+    "test:coverage": "node scripts/coverage.mjs",
+    "lint": "eslint apps/api/src apps/api/prisma apps/web/src apps/web/e2e",
+    "lint:fix": "npm run lint -- --fix",
+    "test:web": "vitest run --config apps/web/vitest.config.ts --coverage",
+    "test:e2e": "playwright test --config apps/web/playwright.config.ts",
+    "test:integration": "npm run test:integration -w @maternia/api",
+    "dev": "concurrently -k \"npm run dev -w @maternia/api\" \"npm run dev:identity -w @maternia/api\" \"npm run dev -w @maternia/web\"",
+    "build": "npm run build --workspaces --if-present",
+    "db:generate": "npm run db:generate -w @maternia/api",
+    "db:migrate": "npm run db:migrate -w @maternia/api",
+    "db:seed": "npm run db:seed -w @maternia/api"
+  },
+  "devDependencies": { "concurrently": "^9.1.2" },
+  "engines": { "node": ">=22" }
+}

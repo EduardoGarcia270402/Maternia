@@ -68,15 +68,24 @@ jobs:
       - name: Verificar migraciones repetibles
         run: npm run db:migrate
       - run: npm run db:seed
+      - name: Preparar base independiente de identidad
+        shell: bash
+        run: |
+          docker exec ${{ job.services.postgres.id }} createdb -U maternia maternia_identity
+          export DATABASE_URL="postgresql://maternia:local_maternia_dev@localhost:5432/maternia_identity?schema=maternia"
+          npm run db:migrate
+          npm run db:seed
       - run: npm run test:integration
       - name: Flujo HTTP con los tres perfiles
         shell: bash
         run: |
           npm run dev --workspace apps/api > api-ci.log 2>&1 &
           api_pid=$!
-          trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+          IDENTITY_DATABASE_URL="postgresql://maternia:local_maternia_dev@localhost:5432/maternia_identity?schema=maternia" npm run dev:identity --workspace apps/api > identity-ci.log 2>&1 &
+          identity_pid=$!
+          trap 'kill "$api_pid" "$identity_pid" 2>/dev/null || true' EXIT
           for attempt in {1..60}; do
-            if curl -s -o /dev/null http://localhost:3000/api/v1/me; then break; fi
+            if curl -fsS http://localhost:3000/api/v1/health && curl -fsS http://localhost:3001/api/v1/health; then break; fi
             sleep 1
           done
           RUN_HTTP_USAGE_TEST=1 npm run test:integration

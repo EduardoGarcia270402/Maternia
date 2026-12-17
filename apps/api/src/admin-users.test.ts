@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BadRequestException} from '@nestjs/common';
 import {Role} from '@prisma/client';
-import {ApiController} from './routes';
+import {IdentityController} from './identity-routes';
 import {Service} from './service';
 const req={cookies:{maternia:'token'}} as any;
 function fixture(){
@@ -15,7 +15,7 @@ function fixture(){
  };
  (s as any).db=db;
  s.user=async()=>({id:'admin',role:Role.ADMIN_TECNICO} as any);
- const c=new ApiController(s);
+ const c=new IdentityController(s);
  return {c,calls,db};
 }
 test('administrador cambia rol y registra auditoría',async()=>{

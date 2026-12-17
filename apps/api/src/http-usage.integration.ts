@@ -11,13 +11,15 @@ const db=new PrismaClient();
 const sessions:string[]=[];
 let patientId:string|undefined,ruleId:string|undefined;
 async function call(path:string,method='GET',body?:unknown,cookie?:string,status=200){
- const r=await fetch(base+path,{method,headers:{'Content-Type':'application/json',...(cookie?{cookie}:{})},body:body?JSON.stringify(body):undefined});
+ const identity=/^\/(login|logout|me|users|audit|telegram\/status)(\/|$)/.test(path);
+ const identityBase=process.env.TEST_IDENTITY_URL||'http://localhost:3001/api/v1';
+ const r=await fetch((identity?identityBase:base)+path,{method,headers:{'Content-Type':'application/json',...(cookie?{cookie}:{})},body:body?JSON.stringify(body):undefined});
  assert.equal(r.status,status,path);
  return {data:await r.json() as any,cookie:r.headers.get('set-cookie')?.split(';')[0]};
 }
 after(async()=>{
  if(!enabled){await db.$disconnect();return}
- for(const cookie of sessions)await fetch(base+'/logout',{method:'POST',headers:{cookie}}).catch(()=>{});
+ for(const cookie of sessions)await fetch((process.env.TEST_IDENTITY_URL||'http://localhost:3001/api/v1')+'/logout',{method:'POST',headers:{cookie}}).catch(()=>{});
  if(patientId){
   const p=patientId;
   await db.message.deleteMany({where:{patientId:p}});

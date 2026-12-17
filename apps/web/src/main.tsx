@@ -7,8 +7,10 @@ import { LoginScreen } from './LoginScreen';
 import {landingPage,rolePages,formatClinicalDate} from './access';
 
 const base = import.meta.env.VITE_API_URL || 'http://localhost:3000/api/v1';
+const identityBase = import.meta.env.VITE_IDENTITY_URL || 'http://localhost:3001/api/v1';
 async function api(path:string, method='GET', body?:unknown) {
-  const r = await fetch(base+path,{method,credentials:'include',headers:{'Content-Type':'application/json'},body:body ? JSON.stringify(body) : undefined});
+  const identity=/^\/(login|logout|me|users|audit|telegram\/status)(\/|$)/.test(path);
+  const r = await fetch((identity?identityBase:base)+path,{method,credentials:'include',headers:{'Content-Type':'application/json'},body:body ? JSON.stringify(body) : undefined});
   const data = await r.json();
   if (!r.ok) throw Error(typeof data.message==='string' ? data.message : 'No se pudo completar la operación');
   return data;

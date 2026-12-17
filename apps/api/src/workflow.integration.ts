@@ -5,9 +5,11 @@ import { resolve } from 'node:path';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Service } from './service';
 import { ApiController } from './routes';
+import { IdentityController } from './identity-routes';
 config({path:resolve(process.cwd(),'../../.env')});
 process.env.TELEGRAM_MODE='simulated';
 const s=new Service(), c=new ApiController(s);
+const identity=new IdentityController(s);
 const stamp=Date.now().toString();
 const ids:{patient?:string;rule?:string;user?:string}={};
 const tokens:string[]=[];
@@ -66,6 +68,6 @@ test('flujo de atención, seguimiento y comunicación por perfil',async()=>{
   assert.equal((await c.message(req(o.token),body)).id,message.id);
  }
  await assert.rejects(()=>c.message(req(n.token),{}),ForbiddenException);
- assert.ok(Array.isArray(await c.users(req(a.token))));
- assert.ok(Array.isArray(await c.audit(req(a.token))));
+ assert.ok(Array.isArray(await identity.users(req(a.token))));
+ assert.ok(Array.isArray(await identity.audit(req(a.token))));
 });

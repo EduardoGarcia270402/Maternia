@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Role } from '@prisma/client';
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { ApiController } from './routes';
+import { IdentityController } from './identity-routes';
 import { Service } from './service';
 
 const roles=[Role.OBSTETRA,Role.ENFERMERIA,Role.ADMIN_TECNICO];
@@ -19,11 +20,11 @@ for(const [operation,allowed] of Object.entries(matrix)){
   test(operation+' / '+role,async()=>{
    const service=new Service();
    service.user=async()=>({id:'test',role} as any);
-   const controller=new ApiController(service);
+   const controller:any=['telegram','users','user','suspend','audit','changeRole','userHistory','checkEmail','emailChallenge','verifyEmail'].includes(operation)?new IdentityController(service):new ApiController(service);
    // Stop immediately after authorization to avoid side effects on storage.
    const reached=new Error('authorized');
    const original=controller.auth.bind(controller);
-   controller.auth=async(...args)=>{await original(...args);throw reached};
+   controller.auth=async(...args:any[])=>{await original(...args);throw reached};
    const fn=(controller as any)[operation].bind(controller);
    await assert.rejects(()=>fn({cookies:{maternia:'test'}}, {}, {}),e=>allowed.includes(role)?e===reached:e instanceof ForbiddenException);
    await service.db.$disconnect();
@@ -31,7 +32,7 @@ for(const [operation,allowed] of Object.entries(matrix)){
  }
  test(operation+' / sin sesión',async()=>{
   const service=new Service();service.user=async()=>{throw new UnauthorizedException()};
-  const controller=new ApiController(service);
+  const controller:any=['telegram','users','user','suspend','audit','changeRole','userHistory','checkEmail','emailChallenge','verifyEmail'].includes(operation)?new IdentityController(service):new ApiController(service);
   await assert.rejects(()=>(controller as any)[operation]({cookies:{}},{},{}),UnauthorizedException);
   await service.db.$disconnect();
  });
@@ -44,7 +45,7 @@ test('credenciales y hash',async()=>{
  await s.db.$disconnect();
 });
 test('me requiere sesión y devuelve identidad sin secretos',async()=>{
- const s=new Service();const c=new ApiController(s);
+ const s=new Service();const c=new IdentityController(s);
  s.user=async()=>{throw new UnauthorizedException()};
  await assert.rejects(()=>c.me({cookies:{}} as any),UnauthorizedException);
  s.user=async()=>({id:'id',name:'Demo',role:Role.OBSTETRA,passwordHash:'secret'} as any);

@@ -1,6 +1,6 @@
 # Desarrollo: `docker compose up -d db mailpit` y luego `npm run dev`.
 # Pila completa (gateway + web + 3 microservicios): `npm run preparar && docker compose --profile app up -d --build --wait`
-#   y datos de demostración: `docker compose --profile app run --rm sembrar-identidad && docker compose --profile app run --rm sembrar-clinico`
+#   y datos de demostración (servicios de una sola ejecución, fuera de `up`): `docker compose --profile app run --rm sembrar-identidad && docker compose --profile app run --rm sembrar-clinico`
 name: maternia
 
 x-servicio: &servicio
@@ -60,6 +60,7 @@ services:
       mailpit: { condition: service_started }
   sembrar-identidad:
     <<: *migracion
+    profiles: [sembrar] # una sola ejecución: no debe levantarse con `up --wait`
     image: maternia/identidad:local
     command: ["node", "dist/prisma/seed.js"]
     environment:
@@ -88,6 +89,7 @@ services:
       migrar-clinico: { condition: service_completed_successfully }
   sembrar-clinico:
     <<: *migracion
+    profiles: [sembrar] # una sola ejecución: no debe levantarse con `up --wait`
     image: maternia/clinico:local
     command: ["node", "dist/prisma/seed.js"]
     environment:

@@ -36,6 +36,7 @@ test('historial identifica al responsable y correo detecta duplicados',async()=>
 });
 test('cuentas rechazan identidad inválida y suspensión propia',async()=>{
  const {c}=fixture();
+ await assert.rejects(()=>c.user(req,{approvedBy:'12'}),BadRequestException);
  await assert.rejects(()=>c.user(req,{email:'bad',nationalId:'123'}),BadRequestException);
  await assert.rejects(()=>c.suspend(req,'admin'),BadRequestException);
 });

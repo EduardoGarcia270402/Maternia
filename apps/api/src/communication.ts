@@ -29,3 +29,15 @@ export async function telegramStatus(token=process.env.TELEGRAM_BOT_TOKEN) {
     return {configured:true,connected:r.ok&&data.ok===true,username:r.ok&&data.ok?data.result.username:undefined};
   }catch{return {configured:true,connected:false}}
 }
+export async function telegramChats(token=process.env.TELEGRAM_BOT_TOKEN) {
+  if(!token)throw new Error('Bot sin configurar');
+  const response=await fetch('https://api.telegram.org/bot'+token+'/getUpdates',{signal:AbortSignal.timeout(8000)});
+  const data:any=await response.json();
+  if(!response.ok||!data.ok||!Array.isArray(data.result))throw new Error('No se pudieron consultar los chats');
+  const chats=new Map<string,{id:string;label:string}>();
+  for(const update of data.result){
+    const chat=update.message?.chat;
+    if(chat?.type==='private')chats.set(String(chat.id),{id:String(chat.id),label:[chat.first_name,chat.last_name,chat.username?'@'+chat.username:''].filter(Boolean).join(' ')||'Chat privado'});
+  }
+  return [...chats.values()];
+}

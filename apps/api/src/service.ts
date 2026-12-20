@@ -22,4 +22,5 @@ export class Service {
   requireRole(role:Role, allowed:Role[]){if(!allowed.includes(role)) throw new ForbiddenException()}
   audit(userId:string,action:string,entity:string,entityId?:string){return this.db.audit.create({data:{userId,action,entity,entityId,result:'OK'}})}
   required(value:unknown){if(typeof value!=='string'||!value.trim())throw new BadRequestException('Campo requerido');return value.trim()}
+  uuid(value:unknown){if(typeof value!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))throw new BadRequestException('Selecciona un registro válido');return value}
 }

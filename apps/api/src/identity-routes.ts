@@ -20,6 +20,7 @@ export class IdentityController {
  @Post('logout') async logout(@Req() r:Request,@Res({passthrough:true}) res:Response){await this.s.db.session.deleteMany({where:{tokenHash:this.s.digest(r.cookies?.maternia||'')}});res.clearCookie('maternia');return {ok:true}}
  @Get('users') async users(@Req() r:Request){await this.auth(r,[A]);return this.s.db.user.findMany({select:{id:true,email:true,nationalId:true,name:true,role:true,active:true}})}
  @Post('users') async user(@Req() r:Request,@Body() b:any){const u=await this.auth(r,[A]);
+  if(!b||typeof b.approvedBy!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.approvedBy))throw new BadRequestException('Seleccione una obstetra aprobadora válida');
   const email=this.s.required(b.email).toLowerCase();
   if(!validEmail(email)||!validEcuadorId(b.nationalId))throw new BadRequestException('Correo o cédula ecuatoriana inválidos');
   if(await this.s.db.user.findFirst({where:{OR:[{email},{nationalId:b.nationalId}]}}))throw new BadRequestException('Correo o cédula registrados');

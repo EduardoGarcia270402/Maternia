@@ -7,12 +7,13 @@ services:
       DATABASE_URL: postgresql://maternia:local_maternia_dev@db:5432/maternia?schema=maternia
       IDENTITY_URL: http://identity:3001/api/v1
       WEB_ORIGIN: http://localhost:5173
-      TELEGRAM_MODE: simulated
+      TELEGRAM_MODE: ${TELEGRAM_MODE:-simulated}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
     ports: ["127.0.0.1:3000:3000"]
     depends_on:
       identity:
         condition: service_started
-      migrate-clinical:
+      seed-clinical:
         condition: service_completed_successfully
   identity:
     build: .
@@ -24,6 +25,8 @@ services:
       WEB_ORIGIN: http://localhost:5173
       MAILPIT_SMTP_HOST: mailpit
       MAILPIT_SMTP_PORT: 1025
+      TELEGRAM_MODE: ${TELEGRAM_MODE:-simulated}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
     ports: ["127.0.0.1:3001:3001"]
     depends_on:
       seed-identity:
@@ -76,6 +79,16 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  seed-clinical:
+    build: .
+    profiles: ["services"]
+    working_dir: /app
+    command: ["npm","run","db:seed:clinical","-w","@maternia/api"]
+    environment:
+      DATABASE_URL: postgresql://maternia:local_maternia_dev@db:5432/maternia?schema=maternia
+    depends_on:
+      migrate-clinical:
+        condition: service_completed_successfully
   mailpit:
     image: axllent/mailpit:latest
     ports:

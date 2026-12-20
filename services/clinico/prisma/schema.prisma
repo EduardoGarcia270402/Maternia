@@ -1,0 +1,247 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/client"
+}
+datasource db {
+  provider = "postgresql"
+  url      = env("CLINICO_DATABASE_URL")
+}
+
+enum TipoDocumento {
+  CEDULA
+  PASAPORTE
+}
+enum MotivoIngreso {
+  EMBARAZO
+  PLANIFICACION
+}
+enum TipoEpisodio {
+  EMBARAZO
+  PLANIFICACION
+}
+enum EstadoEpisodio {
+  ACTIVO
+  CERRADO
+}
+enum EstadoEvento {
+  VIGENTE
+  CONFIRMADO
+  CUMPLIDO
+  ANULADO
+  REEMPLAZADO
+}
+enum EstadoCita {
+  CONFIRMADA
+  ATENDIDA
+  NO_ASISTIO
+  REPROGRAMADA
+  ANULADA
+}
+enum EstadoRecomendacion {
+  INTERNA
+  AUTORIZADA
+}
+enum EstadoOutbox {
+  PENDIENTE
+  ENVIADO
+  FALLIDO
+}
+enum TipoCatalogo {
+  ANTECEDENTE_PERSONAL
+  ANTECEDENTE_FAMILIAR
+  METODO_PLANIFICACION
+  MOTIVO_CONSULTA
+  CIERRE_EMBARAZO
+  CIERRE_PLANIFICACION
+}
+
+model Paciente {
+  id                    String         @id @default(uuid()) @db.Uuid
+  numeroHistoria        String         @unique
+  tipoDocumento         TipoDocumento
+  documento             String
+  nombres               String
+  apellidos             String
+  fechaNacimiento       DateTime       @db.Date
+  telefono              String?
+  foto                  String?        @db.Text
+  consentimientoAt      DateTime
+  consentimientoVersion String
+  consentimientoPorId   String         @db.Uuid
+  consentimientoPor     String
+  creadoPorId           String         @db.Uuid
+  creadoPor             String
+  /// Nombre, documento e historia sin tildes ni mayúsculas, para buscar «garcia» y encontrar «García».
+  busqueda              String         @default("")
+  creadoAt              DateTime       @default(now())
+  actualizadoAt         DateTime       @updatedAt
+  antecedentes          Antecedentes?
+  episodios             Episodio[]
+  consultas             Consulta[]
+  citas                 Cita[]
+  @@unique([tipoDocumento, documento])
+  @@index([apellidos, nombres])
+}
+
+model Antecedentes {
+  pacienteId      String        @id @db.Uuid
+  paciente        Paciente      @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  motivoIngreso   MotivoIngreso
+  gestas          Int
+  partos          Int
+  cesareas        Int
+  abortos         Int
+  fum             DateTime?     @db.Date
+  grupoSanguineo  String?
+  personales      String[]
+  familiares      String[]
+  alergias        String
+  observaciones   String        @default("")
+}
+
+model Episodio {
+  id           String         @id @default(uuid()) @db.Uuid
+  pacienteId   String         @db.Uuid
+  paciente     Paciente       @relation(fields: [pacienteId], references: [id])
+  tipo         TipoEpisodio
+  estado       EstadoEpisodio @default(ACTIVO)
+  inicio       DateTime       @db.Date
+  fum          DateTime?      @db.Date
+  metodo       String?
+  cierreMotivo String?
+  cierreFecha  DateTime?      @db.Date
+  cierrePor    String?
+  creadoPor    String
+  creadoAt     DateTime       @default(now())
+  consultas    Consulta[]
+  eventos      EventoSeguimiento[]
+  @@index([pacienteId, estado])
+}
+
+model Consulta {
+  id              String          @id @default(uuid()) @db.Uuid
+  pacienteId      String          @db.Uuid
+  paciente        Paciente        @relation(fields: [pacienteId], references: [id])
+  episodioId      String          @db.Uuid
+  episodio        Episodio        @relation(fields: [episodioId], references: [id])
+  fecha           DateTime        @db.Date
+  motivo          String
+  notas           String
+  autorId         String          @db.Uuid
+  autor           String
+  creadoAt        DateTime        @default(now())
+  recomendaciones Recomendacion[]
+  @@index([pacienteId, fecha])
+}
+
+model Correccion {
+  id         String   @id @default(uuid()) @db.Uuid
+  entidad    String
+  entidadId  String   @db.Uuid
+  campo      String
+  anterior   Json
+  nuevo      Json
+  motivo     String
+  autorId    String   @db.Uuid
+  autor      String
+  creadoAt   DateTime @default(now())
+  @@index([entidad, entidadId])
+}
+
+model Recomendacion {
+  id            String              @id @default(uuid()) @db.Uuid
+  consultaId    String              @db.Uuid
+  consulta      Consulta            @relation(fields: [consultaId], references: [id])
+  texto         String
+  estado        EstadoRecomendacion @default(INTERNA)
+  autorizadaPor String?
+  autorizadaAt  DateTime?
+  creadoAt      DateTime            @default(now())
+}
+
+model Regla {
+  id             String       @id @default(uuid()) @db.Uuid
+  tipo           TipoEpisodio
+  metodo         String       @default("")
+  version        Int
+  intervaloDias  Int
+  avisoDias      Int
+  antelacionDias Int
+  vigenteDesde   DateTime     @db.Date
+  vigenteHasta   DateTime?    @db.Date
+  casos          Json         @default("[]")
+  esDemostracion Boolean      @default(false)
+  creadaPorId    String       @db.Uuid
+  creadaPor      String
+  creadaAt       DateTime     @default(now())
+  eventos        EventoSeguimiento[]
+  @@unique([tipo, metodo, version])
+}
+
+model EventoSeguimiento {
+  id              String       @id @default(uuid()) @db.Uuid
+  episodioId      String       @db.Uuid
+  episodio        Episodio     @relation(fields: [episodioId], references: [id])
+  reglaId         String       @db.Uuid
+  regla           Regla        @relation(fields: [reglaId], references: [id])
+  fechaReferencia DateTime     @db.Date
+  fechaClinica    DateTime     @db.Date
+  fechaAviso      DateTime     @db.Date
+  estado          EstadoEvento @default(VIGENTE)
+  confirmadoPor   String?
+  creadoAt        DateTime     @default(now())
+  citas           Cita[]
+  @@unique([episodioId, reglaId, fechaReferencia])
+  @@index([estado, fechaClinica])
+}
+
+model Cita {
+  id           String            @id @default(uuid()) @db.Uuid
+  pacienteId   String            @db.Uuid
+  paciente     Paciente          @relation(fields: [pacienteId], references: [id])
+  eventoId     String?           @db.Uuid
+  evento       EventoSeguimiento? @relation(fields: [eventoId], references: [id])
+  fecha        DateTime
+  estado       EstadoCita        @default(CONFIRMADA)
+  motivoCambio String?
+  reemplazaId  String?           @db.Uuid
+  autorId      String            @db.Uuid
+  autor        String
+  creadoAt     DateTime          @default(now())
+  @@index([fecha, estado])
+}
+
+model Outbox {
+  id             String       @id @default(uuid()) @db.Uuid
+  operacion      String
+  clave          String
+  payload        Json
+  estado         EstadoOutbox @default(PENDIENTE)
+  intentos       Int          @default(0)
+  proximoIntento DateTime     @default(now())
+  ultimoError    String?
+  creadoAt       DateTime     @default(now())
+  procesadoAt    DateTime?
+  @@index([estado, proximoIntento])
+}
+
+model Catalogo {
+  id       String       @id @default(uuid()) @db.Uuid
+  tipo     TipoCatalogo
+  codigo   String
+  etiqueta String
+  activo   Boolean      @default(true)
+  @@unique([tipo, codigo])
+}
+
+model AuditoriaClinica {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorId     String?  @db.Uuid
+  actorNombre String
+  accion      String
+  entidad     String
+  entidadId   String?
+  resumen     String
+  creadoAt    DateTime @default(now())
+  @@index([creadoAt])
+}

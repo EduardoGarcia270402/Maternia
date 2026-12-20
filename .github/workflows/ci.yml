@@ -1,141 +1,299 @@
-name: MATERNIA CI
+name: MATERNIA CI/CD
+
 on:
   push:
-    branches: [desarrollo, pruebas, master, main]
+    branches: [desarrollo, pruebas, master]
+    tags: ['v*']
   pull_request:
-    branches: [desarrollo, pruebas, master, main]
+    branches: [desarrollo, pruebas, master]
   workflow_dispatch:
+
 permissions:
   contents: read
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22'
+
 jobs:
-  backend:
-    name: Backend y cobertura
+  # Decide qué microservicios cambiaron para no correr pruebas de los que no se tocaron.
+  cambios:
+    name: Qué cambió
+    runs-on: ubuntu-latest
+    outputs:
+      compartido: ${{ steps.filtro.outputs.compartido }}
+      identidad: ${{ steps.filtro.outputs.identidad }}
+      clinico: ${{ steps.filtro.outputs.clinico }}
+      comunicaciones: ${{ steps.filtro.outputs.comunicaciones }}
+      web: ${{ steps.filtro.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filtro
+        with:
+          filters: |
+            compartido:
+              - 'packages/shared/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'tsconfig.base.json'
+              - '.github/workflows/**'
+            identidad:
+              - 'services/identidad/**'
+            clinico:
+              - 'services/clinico/**'
+            comunicaciones:
+              - 'services/comunicaciones/**'
+            web:
+              - 'apps/web/**'
+
+  calidad:
+    name: Calidad (lint, tipos y paquete compartido)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
       - run: npm ci
-      - run: npm run db:generate
-        env:
-          DATABASE_URL: postgresql://maternia:local_maternia_dev@localhost:5432/maternia?schema=maternia
-      - run: npx tsc -p apps/api/tsconfig.json --noEmit
+      - run: npm run build:shared
       - run: npm run lint
-      - run: npm run test:coverage
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: backend-coverage
-          path: coverage/
-          if-no-files-found: warn
-  database:
-    name: PostgreSQL y migraciones
+      - run: npm run typecheck
+      - name: Pruebas del paquete compartido (fechas, reglas obstétricas, validadores)
+        run: npm run test:cov -w @maternia/shared
+      - name: Búsqueda de secretos
+        run: node scripts/revisar-secretos.mjs
+      - name: Dependencias con vulnerabilidades críticas (bloquea)
+        run: npm audit --omit=dev --audit-level=critical
+      - name: Dependencias con vulnerabilidades altas (informe)
+        # Quedan avisos en la CLI de Prisma (deepmerge-ts, effect): es herramienta de migración y no va en la imagen de ejecución.
+        # La corrección exige migrar a Prisma 7 (cambio mayor) y está registrada como pendiente.
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
+
+  identidad:
+    name: Identidad (unitarias, integración HTTP y compilación)
+    needs: cambios
+    if: needs.cambios.outputs.identidad == 'true' || needs.cambios.outputs.compartido == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:17-alpine
-        env:
-          POSTGRES_USER: maternia
-          POSTGRES_PASSWORD: local_maternia_dev
-          POSTGRES_DB: maternia
+        env: { POSTGRES_USER: identidad, POSTGRES_PASSWORD: ci_identidad, POSTGRES_DB: maternia_identidad }
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U maternia -d maternia"
-          --health-interval 5s --health-timeout 3s --health-retries 15
-      mailpit:
-        image: axllent/mailpit:latest
-        ports: ['1025:1025', '8025:8025']
+          --health-cmd "pg_isready -U identidad -d maternia_identidad" --health-interval 5s --health-timeout 3s --health-retries 15
     env:
-      DATABASE_URL: postgresql://maternia:local_maternia_dev@localhost:5432/maternia?schema=maternia
-      TELEGRAM_MODE: simulated
-      RUN_MAILPIT_TEST: '1'
+      IDENTIDAD_DATABASE_URL: postgresql://identidad:ci_identidad@localhost:5432/maternia_identidad?schema=public
+      ALLOWED_EMAIL_DOMAIN: maternia.test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
       - run: npm ci
-      - run: npm run db:generate
-      - run: npx prisma validate --schema apps/api/prisma/schema.prisma
-      - name: Aplicar migraciones
-        run: npm run db:migrate
-      - name: Verificar migraciones repetibles
-        run: npm run db:migrate
-      - run: npm run db:seed
-      - name: Preparar base independiente de identidad
-        shell: bash
+      - name: Secretos efímeros de la prueba
         run: |
-          docker exec ${{ job.services.postgres.id }} createdb -U maternia maternia_identity
-          export DATABASE_URL="postgresql://maternia:local_maternia_dev@localhost:5432/maternia_identity?schema=maternia"
-          npm run db:migrate
-          npm run db:seed
-      - run: npm run test:integration
-      - name: Flujo HTTP con los tres perfiles
-        shell: bash
+          echo "OTP_PEPPER=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "INTERNAL_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "SEED_PASSWORD=Ci-$(openssl rand -hex 8)-2026" >> "$GITHUB_ENV"
+      - run: npm run build:shared
+      - run: npm run typecheck -w @maternia/identidad
+      - name: Pruebas unitarias con cobertura (Jest, repositorio simulado)
+        run: npm run test:cov -w @maternia/identidad
+      - name: Migraciones repetibles y cuentas de demostración
         run: |
-          npm run dev --workspace apps/api > api-ci.log 2>&1 &
-          api_pid=$!
-          IDENTITY_DATABASE_URL="postgresql://maternia:local_maternia_dev@localhost:5432/maternia_identity?schema=maternia" npm run dev:identity --workspace apps/api > identity-ci.log 2>&1 &
-          identity_pid=$!
-          trap 'kill "$api_pid" "$identity_pid" 2>/dev/null || true' EXIT
-          for attempt in {1..60}; do
-            if curl -fsS http://localhost:3000/api/v1/health && curl -fsS http://localhost:3001/api/v1/health; then break; fi
-            sleep 1
-          done
-          RUN_HTTP_USAGE_TEST=1 npm run test:integration
-  frontend:
-    name: Frontend y responsive
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build --workspace apps/web
-      - run: npm run test:web
+          npm run db:migrate -w @maternia/identidad
+          npm run db:migrate -w @maternia/identidad
+          npm run db:seed -w @maternia/identidad
+      - name: Integración HTTP (Supertest + PostgreSQL)
+        run: npm run test:integration -w @maternia/identidad
+      - run: npm run build -w @maternia/identidad
       - uses: actions/upload-artifact@v4
         if: always()
-        with:
-          name: frontend-coverage
-          path: coverage/web/
-          if-no-files-found: warn
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
-        env:
-          CI: true
+        with: { name: cobertura-identidad, path: services/identidad/coverage/, if-no-files-found: ignore }
+
+  clinico:
+    name: Clínico (unitarias, reglas de fechas, integración HTTP y compilación)
+    needs: cambios
+    if: needs.cambios.outputs.clinico == 'true' || needs.cambios.outputs.compartido == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: clinico, POSTGRES_PASSWORD: ci_clinico, POSTGRES_DB: maternia_clinico }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U clinico -d maternia_clinico" --health-interval 5s --health-timeout 3s --health-retries 15
+    env:
+      CLINICO_DATABASE_URL: postgresql://clinico:ci_clinico@localhost:5432/maternia_clinico?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci
+      - run: echo "INTERNAL_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - run: npm run build:shared
+      - run: npm run typecheck -w @maternia/clinico
+      - name: Pruebas unitarias con cobertura (Jest, repositorio simulado)
+        run: npm run test:cov -w @maternia/clinico
+      - name: Migraciones repetibles y datos de demostración
+        run: |
+          npm run db:migrate -w @maternia/clinico
+          npm run db:migrate -w @maternia/clinico
+          npm run db:seed -w @maternia/clinico
+      - name: Integración HTTP (Supertest + PostgreSQL)
+        run: npm run test:integration -w @maternia/clinico
+      - run: npm run build -w @maternia/clinico
       - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: playwright-results
-          path: apps/web/test-results/
-          if-no-files-found: ignore
-  release-build:
-    name: Artefactos de main
-    needs: [backend, database, frontend]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: always()
+        with: { name: cobertura-clinico, path: services/clinico/coverage/, if-no-files-found: ignore }
+
+  comunicaciones:
+    name: Comunicaciones (unitarias, bloqueo de envíos, integración HTTP y compilación)
+    needs: cambios
+    if: needs.cambios.outputs.comunicaciones == 'true' || needs.cambios.outputs.compartido == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: comunicaciones, POSTGRES_PASSWORD: ci_comunicaciones, POSTGRES_DB: maternia_comunicaciones }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U comunicaciones -d maternia_comunicaciones" --health-interval 5s --health-timeout 3s --health-retries 15
+    env:
+      COMUNICACIONES_DATABASE_URL: postgresql://comunicaciones:ci_comunicaciones@localhost:5432/maternia_comunicaciones?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci
+      - name: Secretos efímeros de la prueba
+        run: |
+          echo "OTP_PEPPER=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "INTERNAL_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - run: npm run build:shared
+      - run: npm run typecheck -w @maternia/comunicaciones
+      - name: Pruebas unitarias con cobertura (Jest, repositorio simulado)
+        run: npm run test:cov -w @maternia/comunicaciones
+      - name: Migraciones repetibles
+        run: |
+          npm run db:migrate -w @maternia/comunicaciones
+          npm run db:migrate -w @maternia/comunicaciones
+      - name: Integración HTTP (Supertest + PostgreSQL)
+        run: npm run test:integration -w @maternia/comunicaciones
+      - run: npm run build -w @maternia/comunicaciones
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: cobertura-comunicaciones, path: services/comunicaciones/coverage/, if-no-files-found: ignore }
+
+  web:
+    name: Web (componentes, validaciones y compilación)
+    needs: cambios
+    if: needs.cambios.outputs.web == 'true' || needs.cambios.outputs.compartido == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
       - run: npm ci
-      - run: npm run build
-        env:
-          DATABASE_URL: postgresql://maternia:local_maternia_dev@localhost:5432/maternia?schema=maternia
+      - run: npm run build:shared
+      - run: npm run test:cov -w @maternia/web
+      - run: npm run build -w @maternia/web
       - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: cobertura-web, path: apps/web/coverage/, if-no-files-found: ignore }
+
+  # Recorrido completo con la pila real (imágenes, gateway, tres bases de datos y buzón de correo de pruebas).
+  e2e:
+    name: Extremo a extremo (pila completa con Docker Compose)
+    needs: [calidad, identidad, clinico, comunicaciones, web]
+    if: >-
+      always() && !cancelled() && needs.calidad.result == 'success' &&
+      !contains(needs.*.result, 'failure') &&
+      (github.event_name == 'workflow_dispatch' || github.base_ref == 'pruebas' || github.base_ref == 'master' || github.ref == 'refs/heads/pruebas' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci
+      - run: npm run preparar
+      - name: Levantar la pila
+        run: docker compose --profile app up -d --build --wait --wait-timeout 300
+      - name: Cargar datos de demostración
+        run: docker compose --profile app run --rm sembrar-identidad && docker compose --profile app run --rm sembrar-clinico
+      - run: npx playwright install --with-deps chromium
+      - name: Recorrido de todos los roles (Playwright)
+        run: npm run test:e2e -w @maternia/web
+        env:
+          CI: 'true'
+          E2E_BASE_URL: http://127.0.0.1:8080
+          MAILPIT_WEB_PORT: '8125'
+      - name: Registros de la pila si algo falló
+        if: failure()
+        run: docker compose --profile app logs --no-color --tail 120
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: playwright, path: 'apps/web/test-results/ apps/web/playwright-report/', if-no-files-found: ignore }
+      - run: docker compose --profile app down -v
+        if: always()
+
+  # Entrega continua: imágenes versionadas en GitHub Container Registry desde master y desde las etiquetas v*.
+  imagenes:
+    name: Imagen ${{ matrix.imagen }}
+    needs: [e2e]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { imagen: identidad, archivo: infra/Dockerfile.servicio, args: 'SERVICIO=identidad' }
+          - { imagen: clinico, archivo: infra/Dockerfile.servicio, args: 'SERVICIO=clinico' }
+          - { imagen: comunicaciones, archivo: infra/Dockerfile.servicio, args: 'SERVICIO=comunicaciones' }
+          - { imagen: gateway, archivo: infra/Dockerfile.gateway, args: '' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+      - id: meta
+        uses: docker/metadata-action@v5
         with:
-          name: maternia-build
-          path: |
-            apps/api/dist
-            apps/web/dist
-          if-no-files-found: error
+          images: ghcr.io/${{ github.repository }}/${{ matrix.imagen }}
+          tags: |
+            type=sha,format=short
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.archivo }}
+          build-args: ${{ matrix.args }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.imagen }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.imagen }}
+
+  publicacion:
+    name: Publicación de la versión
+    needs: [imagenes]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Crear la publicación con notas automáticas
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --generate-notes \
+            --notes "Imágenes: ghcr.io/${{ github.repository }}/{identidad,clinico,comunicaciones,gateway}:${GITHUB_REF_NAME#v}" \
+            || echo "La publicación ya existe"

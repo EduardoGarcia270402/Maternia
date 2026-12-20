@@ -1,0 +1,99 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/client"
+}
+datasource db {
+  provider = "postgresql"
+  url      = env("IDENTIDAD_DATABASE_URL")
+}
+
+enum Rol {
+  OBSTETRA
+  ENFERMERIA
+  ADMIN_TECNICO
+}
+enum EstadoCuenta {
+  PENDIENTE_APROBACION
+  PENDIENTE_ACTIVACION
+  ACTIVA
+  SUSPENDIDA
+  RECHAZADA
+}
+enum TipoSolicitud {
+  ALTA
+  CAMBIO_ROL
+  REACTIVACION
+}
+enum EstadoSolicitud {
+  PENDIENTE
+  APROBADA
+  RECHAZADA
+}
+
+model Usuario {
+  id               String       @id @default(uuid()) @db.Uuid
+  correo           String       @unique
+  cedula           String       @unique
+  nombres          String
+  apellidos        String
+  rol              Rol
+  estado           EstadoCuenta @default(PENDIENTE_APROBACION)
+  passwordHash     String?
+  intentosFallidos Int          @default(0)
+  bloqueadaHasta   DateTime?
+  creadoAt         DateTime     @default(now())
+  actualizadoAt    DateTime     @updatedAt
+  solicitudes      Solicitud[]
+  codigos          CodigoVerificacion[]
+  sesiones         SesionRefresh[]
+}
+
+model Solicitud {
+  id              String          @id @default(uuid()) @db.Uuid
+  usuarioId       String          @db.Uuid
+  usuario         Usuario         @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  tipo            TipoSolicitud
+  rolPropuesto    Rol?
+  estado          EstadoSolicitud @default(PENDIENTE)
+  solicitadaPorId String          @db.Uuid
+  solicitadaPor   String
+  solicitadaAt    DateTime        @default(now())
+  resueltaPorId   String?         @db.Uuid
+  resueltaPor     String?
+  resueltaAt      DateTime?
+  motivo          String?
+  @@index([estado, solicitadaAt])
+}
+
+model CodigoVerificacion {
+  id        String    @id @default(uuid()) @db.Uuid
+  usuarioId String    @db.Uuid
+  usuario   Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  resumen   String
+  expiraAt  DateTime
+  intentos  Int       @default(0)
+  usadoAt   DateTime?
+  creadoAt  DateTime  @default(now())
+  @@index([usuarioId, creadoAt])
+}
+
+model SesionRefresh {
+  id         String    @id @default(uuid()) @db.Uuid
+  usuarioId  String    @db.Uuid
+  usuario    Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  expiraAt   DateTime
+  revocadaAt DateTime?
+  creadoAt   DateTime  @default(now())
+}
+
+model AuditoriaAcceso {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorId     String?  @db.Uuid
+  actorNombre String
+  accion      String
+  objetivo    String?
+  resumen     String
+  creadoAt    DateTime @default(now())
+  @@index([creadoAt])
+}

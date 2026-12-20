@@ -1,0 +1,136 @@
+# Desarrollo: `docker compose up -d db mailpit` y luego `npm run dev`.
+# Pila completa (gateway + web + 3 microservicios): `npm run preparar && docker compose --profile app up -d --build --wait`
+#   y datos de demostración (servicios de una sola ejecución, fuera de `up`): `docker compose --profile app run --rm sembrar-identidad && docker compose --profile app run --rm sembrar-clinico`
+name: maternia
+
+x-servicio: &servicio
+  profiles: [app]
+  restart: unless-stopped
+  env_file: .env
+  networks: [interna]
+
+x-migracion: &migracion
+  profiles: [app]
+  restart: "no"
+  env_file: .env
+  networks: [interna]
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_postgres_dev}
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
+    volumes:
+      - maternia_pg:/var/lib/postgresql/data
+      - ./infra/postgres-init.sh:/docker-entrypoint-initdb.d/01-databases.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    networks: [interna]
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports:
+      - "127.0.0.1:${SMTP_PORT:-1125}:1025"
+      - "127.0.0.1:${MAILPIT_WEB_PORT:-8125}:8025"
+    networks: [interna]
+
+  # ── Identidad ──────────────────────────────────────────────
+  migrar-identidad:
+    <<: *migracion
+    image: maternia/migrar-identidad:local
+    build: { context: ., dockerfile: infra/Dockerfile.servicio, target: migracion, args: { SERVICIO: identidad } }
+    environment:
+      IDENTIDAD_DATABASE_URL: postgresql://identidad:local_identidad_dev@db:5432/maternia_identidad?schema=public
+    depends_on: { db: { condition: service_healthy } }
+  identidad:
+    <<: *servicio
+    image: maternia/identidad:local
+    build: { context: ., dockerfile: infra/Dockerfile.servicio, target: ejecucion, args: { SERVICIO: identidad } }
+    environment:
+      IDENTIDAD_DATABASE_URL: postgresql://identidad:local_identidad_dev@db:5432/maternia_identidad?schema=public
+      IDENTIDAD_PORT: "3001"
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+    depends_on:
+      migrar-identidad: { condition: service_completed_successfully }
+      mailpit: { condition: service_started }
+  sembrar-identidad:
+    <<: *migracion
+    profiles: [sembrar] # una sola ejecución: no debe levantarse con `up --wait`
+    image: maternia/identidad:local
+    command: ["node", "dist/prisma/seed.js"]
+    environment:
+      NODE_ENV: development
+      IDENTIDAD_DATABASE_URL: postgresql://identidad:local_identidad_dev@db:5432/maternia_identidad?schema=public
+    depends_on: { identidad: { condition: service_healthy } }
+
+  # ── Clínico ────────────────────────────────────────────────
+  migrar-clinico:
+    <<: *migracion
+    image: maternia/migrar-clinico:local
+    build: { context: ., dockerfile: infra/Dockerfile.servicio, target: migracion, args: { SERVICIO: clinico } }
+    environment:
+      CLINICO_DATABASE_URL: postgresql://clinico:local_clinico_dev@db:5432/maternia_clinico?schema=public
+    depends_on: { db: { condition: service_healthy } }
+  clinico:
+    <<: *servicio
+    image: maternia/clinico:local
+    build: { context: ., dockerfile: infra/Dockerfile.servicio, target: ejecucion, args: { SERVICIO: clinico } }
+    environment:
+      CLINICO_DATABASE_URL: postgresql://clinico:local_clinico_dev@db:5432/maternia_clinico?schema=public
+      CLINICO_PORT: "3002"
+      IDENTIDAD_URL: http://identidad:3001/api/identidad
+      COMUNICACIONES_URL: http://comunicaciones:3003/api/comunicaciones
+    depends_on:
+      migrar-clinico: { condition: service_completed_successfully }
+  sembrar-clinico:
+    <<: *migracion
+    profiles: [sembrar] # una sola ejecución: no debe levantarse con `up --wait`
+    image: maternia/clinico:local
+    command: ["node", "dist/prisma/seed.js"]
+    environment:
+      NODE_ENV: development
+      CLINICO_DATABASE_URL: postgresql://clinico:local_clinico_dev@db:5432/maternia_clinico?schema=public
+    depends_on: { clinico: { condition: service_healthy } }
+
+  # ── Comunicaciones (Telegram) ──────────────────────────────
+  migrar-comunicaciones:
+    <<: *migracion
+    image: maternia/migrar-comunicaciones:local
+    build: { context: ., dockerfile: infra/Dockerfile.servicio, target: migracion, args: { SERVICIO: comunicaciones } }
+    environment:
+      COMUNICACIONES_DATABASE_URL: postgresql://comunicaciones:local_comunicaciones_dev@db:5432/maternia_comunicaciones?schema=public
+    depends_on: { db: { condition: service_healthy } }
+  comunicaciones:
+    <<: *servicio
+    image: maternia/comunicaciones:local
+    build: { context: ., dockerfile: infra/Dockerfile.servicio, target: ejecucion, args: { SERVICIO: comunicaciones } }
+    environment:
+      COMUNICACIONES_DATABASE_URL: postgresql://comunicaciones:local_comunicaciones_dev@db:5432/maternia_comunicaciones?schema=public
+      COMUNICACIONES_PORT: "3003"
+      IDENTIDAD_URL: http://identidad:3001/api/identidad
+    depends_on:
+      migrar-comunicaciones: { condition: service_completed_successfully }
+
+  # ── Gateway: web + reparto de /api/* ───────────────────────
+  gateway:
+    profiles: [app]
+    restart: unless-stopped
+    image: maternia/gateway:local
+    build: { context: ., dockerfile: infra/Dockerfile.gateway }
+    ports: ["127.0.0.1:${GATEWAY_PORT:-8080}:8080"]
+    networks: [interna]
+    depends_on:
+      identidad: { condition: service_healthy }
+      clinico: { condition: service_healthy }
+      comunicaciones: { condition: service_healthy }
+
+networks:
+  interna: {}
+
+volumes:
+  maternia_pg:

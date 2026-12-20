@@ -97,7 +97,11 @@ describe('Identidad (integración HTTP con PostgreSQL)', () => {
 
     // Bitácora del administrador: sin datos sensibles.
     const bitacora = await admin.agente.get('/api/identidad/auditoria').expect(200);
-    expect(JSON.stringify(bitacora.body)).not.toMatch(/passwordHash|codigo/i);
+    // Comprueba valores, no palabras: la bitácora puede tener historial de otras pruebas.
+    const texto = JSON.stringify(bitacora.body);
+    expect(texto).not.toMatch(/passwordHash/i);
+    expect(texto).not.toContain(correos[0].codigo);
+    expect(texto).not.toContain(NUEVA);
     expect(bitacora.body.some((b: any) => b.accion === 'ACTIVACION')).toBe(true);
   });
 

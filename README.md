@@ -1,62 +1,93 @@
 # MATERNIA
 
-MATERNIA es un prototipo académico de sistema de información para un consultorio obstétrico particular. Busca facilitar la continuidad de la atención mediante el registro inicial de la historia clínica por enfermería, la consulta de antecedentes por la obstetra y el seguimiento de episodios de embarazo y planificación familiar con reglas configurables y aprobadas por la profesional.
+Prototipo académico de un sistema de información para un consultorio obstétrico particular. Centraliza la historia clínica, apoya el seguimiento de embarazo y de planificación familiar con reglas aprobadas por la obstetra y comunica, solo con consentimiento, recordatorios y recomendaciones por Telegram.
 
-El sistema contempla cuentas internas para obstetra, enfermería y administrador técnico. El administrador técnico gestiona cuentas, respaldos y configuración del bot, sin acceso a datos clínicos. El sistema registra consultas cronológicas, fechas acordadas para próximas citas y alertas internas. También propone el envío de recordatorios e indicaciones autorizadas por la obstetra a través de Telegram, con verificación del destinatario, consentimiento y trazabilidad. Las pacientes no tienen cuenta ni vistas dentro de MATERNIA.
+MATERNIA no diagnostica, no prescribe ni reemplaza el criterio profesional. Se desarrolla y se demuestra solo con datos ficticios y no está validado para uso clínico.
 
-MATERNIA no diagnostica, prescribe ni reemplaza el criterio profesional. Las reglas de seguimiento deben ser validadas por la obstetra. El proyecto académico debe desarrollarse y demostrarse con datos ficticios; no está validado para uso clínico productivo.
+## Quiénes lo usan
 
-## Alcance
+- Obstetra: atiende, registra consultas, aprueba cuentas y reglas, autoriza mensajes.
+- Enfermería: busca y registra pacientes nuevas, corrige datos iniciales y vincula el Telegram.
+- Administrador técnico: solicita y gestiona cuentas, consulta la bitácora. No accede a datos clínicos.
+- La paciente no tiene cuenta: recibe mensajes por Telegram si lo autoriza.
 
-- Registro inicial de pacientes e historia clínica por enfermería, con prevención de duplicados.
-- Recuperación de antecedentes e historial en consultas subsecuentes de la obstetra.
-- Gestión separada de episodios de embarazo y planificación familiar.
-- Reglas versionadas, cálculo explicable de fechas y alertas internas.
-- Registro de próximas citas acordadas, sin agenda completa.
-- Recomendaciones y comunicaciones autorizadas mediante Telegram.
-- Control de acceso por rol y auditoría de operaciones sensibles, sin contenido clínico en la bitácora técnica.
+## Arquitectura
 
-Quedan fuera de alcance el portal de pacientes, inventario, medicamentos, farmacia, recepción como usuario, facturación, gestión completa de agenda, diagnóstico o prescripción automáticos e integración hospitalaria.
+```text
+Navegador ──► Gateway (nginx) ──┬─► Identidad       :3001  ─► maternia_identidad
+                                ├─► Clínico         :3002  ─► maternia_clinico  ──(outbox)──┐
+                                └─► Comunicaciones  :3003  ─► maternia_comunicaciones ◄──────┘
+                                                              └─► Telegram (Bot API)
+```
 
-## Documentación
-
-- [Sprint 0 — resumen](docs/Sprint%200/Sprint%200.md)
-- [Ticket 1 — Definición de arquitectura](docs/Sprint%200/1%20-%20Definici%C3%B3n%20de%20arquitectura.md)
-- [Ticket 2 — Modelo entidad relación](docs/Sprint%200/2%20-%20Modelo%20entidad%20relaci%C3%B3n.md)
-- [Ticket 3 — Diagramas UML de estados](docs/Sprint%200/3%20-%20Diagramas%20UML%20de%20estados.md)
-- [Insumos y diagramas editables](docs/Sprint%200/Anexos/)
-
-La propuesta reformulada y los diagramas fuente están archivados en la carpeta del Sprint 0 para mantener trazabilidad dentro del repositorio.
-
-## Estado del proyecto
-
-Existe una base de aplicación con API NestJS, web React y persistencia PostgreSQL mediante Prisma. Los módulos siguen en desarrollo. La simulación de Telegram es local y no entrega mensajes reales.
+Detalle y justificación en [docs/Sprint 7](docs/Sprint%207/Sprint%207.md).
 
 ## Inicio local
 
-1. Instalar Node.js 22 o posterior, npm y Docker con Compose.
-2. Copiar `.env.example` a `.env` en la raíz.
-3. Ejecutar `docker compose up -d db`.
-4. Ejecutar `npm ci`, `npm run db:generate`, `npm run db:migrate` y `npm run db:seed`.
-5. Ejecutar `npm run dev` y abrir http://localhost:5173.
+Requisitos: Node 22, Docker con Compose.
 
-Las cuentas de demostración son `obstetra@maternia.test`, `enfermeria@maternia.test` y `admin@maternia.test`. La contraseña local es `MaterniaDemo2026!`. El seed es exclusivo para datos ficticios.
+```bash
+npm install
+```
 
-## Verificación y ramas
+```bash
+npm run preparar
+```
 
-- `npm run build` compila API y web.
-- `npm run test` ejecuta pruebas unitarias disponibles.
-- `docker compose logs db` permite revisar PostgreSQL.
-- `desarrollo` recibe cambios de implementación, `pruebas` integra y verifica, y `master` conserva entregas revisadas.
-- GitHub Actions ejecuta compilación, pruebas, migraciones y seed con PostgreSQL. En `master` publica un artefacto de compilación tras superar la verificación.
-- El despliegue a un entorno externo requiere definir infraestructura y credenciales. El flujo actual no despliega a producción.
+```bash
+docker compose up -d db mailpit
+```
 
-## Sprints
+```bash
+npm run generate && npm run build:shared && npm run db:migrate && npm run db:seed
+```
 
-- [Sprint 1](docs/Sprint%201/Sprint%201.md)
-- [Sprint 2](docs/Sprint%202/Sprint%202.md)
-- [Sprint 3](docs/Sprint%203/Sprint%203.md)
-- [Sprint 4](docs/Sprint%204/Sprint%204.md)
-- [Sprint 5](docs/Sprint%205/Sprint%205.md)
+```bash
+npm run dev
+```
 
-Sprint 0 documenta el alcance, las decisiones de arquitectura y la preparación para el desarrollo. El stack y varios detalles del modelo permanecen sujetos a validación; la implementación todavía no ha comenzado.
+Abrir http://127.0.0.1:5173. `npm run preparar` crea `.env` con secretos aleatorios; la contraseña de las cuentas de demostración es `SEED_PASSWORD` dentro de ese archivo. Cuentas: `obstetra@maternia.test`, `enfermeria@maternia.test` y `admin@maternia.test`. Los correos de activación se leen en Mailpit: http://127.0.0.1:8125.
+
+Si algún puerto está ocupado, se cambian en `.env` (`POSTGRES_PORT`, `SMTP_PORT`, `MAILPIT_WEB_PORT`, `*_PORT`).
+
+## Pila completa en contenedores
+
+```bash
+docker compose --profile app up -d --build --wait
+```
+
+```bash
+docker compose --profile app run --rm sembrar-identidad && docker compose --profile app run --rm sembrar-clinico
+```
+
+La aplicación queda en http://127.0.0.1:8080 (o el valor de `GATEWAY_PORT`).
+
+## Pruebas
+
+```bash
+npm test
+```
+
+```bash
+npm run test:integration
+```
+
+```bash
+npm run test:e2e
+```
+
+Las de integración usan las bases del `docker compose up -d db`. El extremo a extremo necesita la aplicación en marcha y usa Chromium (`PLAYWRIGHT_CHROMIUM_PATH` apunta a uno ya instalado; si no, `npx playwright install chromium`). Resultados y cobertura en [Pruebas y calidad](docs/Sprint%207/4%20-%20Pruebas%20y%20calidad.md).
+
+## Ramas
+
+`desarrollo` recibe los cambios, `pruebas` integra y ejecuta el recorrido completo, `master` conserva las versiones y publica las imágenes. Ver [CI/CD](docs/Sprint%207/5%20-%20CI-CD.md).
+
+## Documentación
+
+- [Sprint 0](docs/Sprint%200/Sprint%200.md): alcance, arquitectura inicial, modelo y estados.
+- Sprints 1 a 6: historial del prototipo anterior; la arquitectura vigente es la del Sprint 7.
+- [Sprint 7](docs/Sprint%207/Sprint%207.md): rediseño integral.
+
+## Fuera de alcance
+
+Portal de pacientes, inventario, farmacia, facturación, agenda completa, diagnóstico o prescripción automáticos e integración hospitalaria.

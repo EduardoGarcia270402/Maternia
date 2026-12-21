@@ -1,0 +1,45 @@
+# Imagen de un microservicio NestJS. Uso: docker build -f infra/Dockerfile.servicio --build-arg SERVICIO=clinico .
+# Objetivos: `ejecucion` (por defecto, solo dependencias de producción) y `migracion` (incluye la CLI de Prisma, solo para aplicar migraciones).
+FROM node:22-bookworm-slim AS base
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openssl ca-certificates \
+ && apt-get clean
+WORKDIR /app
+
+FROM base AS construccion
+ARG SERVICIO
+COPY . .
+# Solo se instalan el paquete compartido y el servicio pedido.
+RUN npm ci --workspace=@maternia/shared --workspace=@maternia/${SERVICIO} --include-workspace-root=false \
+ && npm run build -w @maternia/shared \
+ && npm run build -w @maternia/${SERVICIO}
+
+FROM construccion AS produccion
+ARG SERVICIO
+RUN npm prune --omit=dev --workspace=@maternia/shared --workspace=@maternia/${SERVICIO} --include-workspace-root=false
+
+FROM base AS migracion
+ARG SERVICIO
+ENV NODE_ENV=production
+COPY --from=construccion /app/node_modules ./node_modules
+COPY --from=construccion /app/package.json ./package.json
+COPY --from=construccion /app/services/${SERVICIO}/package.json ./services/${SERVICIO}/package.json
+COPY --from=construccion /app/services/${SERVICIO}/prisma ./services/${SERVICIO}/prisma
+WORKDIR /app/services/${SERVICIO}
+USER node
+CMD ["node", "../../node_modules/prisma/build/index.js", "migrate", "deploy"]
+
+FROM base AS ejecucion
+ARG SERVICIO
+ENV NODE_ENV=production SERVICIO=${SERVICIO}
+COPY --from=produccion /app/node_modules ./node_modules
+COPY --from=construccion /app/package.json ./package.json
+COPY --from=construccion /app/packages/shared/package.json ./packages/shared/package.json
+COPY --from=construccion /app/packages/shared/dist ./packages/shared/dist
+COPY --from=construccion /app/services/${SERVICIO}/package.json ./services/${SERVICIO}/package.json
+COPY --from=construccion /app/services/${SERVICIO}/dist ./services/${SERVICIO}/dist
+WORKDIR /app/services/${SERVICIO}
+USER node
+HEALTHCHECK --interval=15s --timeout=4s --start-period=20s --retries=5 \
+  CMD node -e "fetch('http://127.0.0.1:'+process.env[process.env.SERVICIO.toUpperCase()+'_PORT']+'/api/'+process.env.SERVICIO+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+CMD ["node", "dist/src/main.js"]

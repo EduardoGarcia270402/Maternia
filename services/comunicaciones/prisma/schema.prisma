@@ -1,0 +1,87 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/client"
+}
+datasource db {
+  provider = "postgresql"
+  url      = env("COMUNICACIONES_DATABASE_URL")
+}
+
+enum EstadoContacto {
+  PENDIENTE_ACEPTACION
+  VERIFICADO
+  REVOCADO
+}
+enum Proposito {
+  RECORDATORIO
+  RECOMENDACION
+}
+enum EstadoMensaje {
+  PROGRAMADO
+  ENVIADO
+  SIMULADO
+  FALLIDO
+  CANCELADO
+  BLOQUEADO
+}
+
+/// Un contacto por paciente. `pacienteId` es una referencia opaca: este servicio no conoce datos clínicos.
+model Contacto {
+  pacienteId    String         @id @db.Uuid
+  chatId        String?        @unique
+  estado        EstadoContacto @default(PENDIENTE_ACEPTACION)
+  verificadoPor String?
+  verificadoAt  DateTime?
+  creadoAt      DateTime       @default(now())
+  actualizadoAt DateTime       @updatedAt
+}
+
+model EnlaceVinculacion {
+  id         String    @id @default(uuid()) @db.Uuid
+  tokenHash  String    @unique
+  pacienteId String    @db.Uuid
+  creadoPor  String
+  expiraAt   DateTime
+  usadoAt    DateTime?
+  creadoAt   DateTime  @default(now())
+}
+
+model Consentimiento {
+  id           String    @id @default(uuid()) @db.Uuid
+  pacienteId   String    @db.Uuid
+  proposito    Proposito
+  otorgadoAt   DateTime  @default(now())
+  revocadoAt   DateTime?
+  origen       String
+  registradoPor String
+  /// Versión del texto que la paciente leyó en Telegram al aceptar.
+  textoVersion String    @default("")
+  @@index([pacienteId, proposito])
+}
+
+model Mensaje {
+  id             String        @id @default(uuid()) @db.Uuid
+  clave          String        @unique
+  pacienteId     String        @db.Uuid
+  proposito      Proposito
+  texto          String
+  programadoPara DateTime
+  estado         EstadoMensaje @default(PROGRAMADO)
+  intentos       Int           @default(0)
+  proximoIntento DateTime?
+  resultado      String?
+  enviadoAt      DateTime?
+  creadoAt       DateTime      @default(now())
+  @@index([estado, programadoPara])
+  @@index([pacienteId])
+}
+
+model AuditoriaComunicaciones {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorId     String?  @db.Uuid
+  actorNombre String
+  accion      String
+  resumen     String
+  creadoAt    DateTime @default(now())
+  @@index([creadoAt])
+}
